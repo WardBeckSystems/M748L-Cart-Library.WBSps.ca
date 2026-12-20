@@ -34,76 +34,78 @@ impl Plugin for CartsPlugin {
     /// Answers POST /api/carts.
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
-            "/api/carts" => Some(loads_obj(body).and_then(|d| crate::post(&d)).map(|v| json_reply(&v))),
+            "/api/carts" => Some(loads_obj(body).and_then(|body| crate::post(&body)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
 }
 
-/// The application, as it declares itself (wbs_plugin::shape). Why: the PL400 cart players make these flows.
+/// The application, as it declares itself (`wbs_plugin::shape`). Why: the PL400 cart players make these flows.
 static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "CARTS", model: "PL400", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-carts-pl400-"] };
 
-/// Plugs the cart players into the host, and starts them 3 s later.
+/// Plugs the cart players into the host, and starts them 3 seconds later.
 ///
-/// Why: the Tap calls each plugin at the start. The players must wait until the MXL engine is up.
+/// Why: the Tap calls each plugin at the start. The players must wait until the MXL (Media eXchange Layer) engine is
+/// up.
 pub fn plug() {
     wbs_plugin::register(&CartsPlugin);
     wbs_plugin::path::provide(hop);
     wbs_plugin::shape::declare(&APP);
-    wbs_plugin::params::declare(params());
+    wbs_plugin::params::declare(parameters());
     wbs_plugin::spawn_named("carts-start", || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         crate::start();
     });
 }
 
-/// Gives the signal path of a PL400 flow (wbs_plugin::path): its carts added into it. Its origin is the cart library
-/// ("cart: PL400 <n>"), so the signal map (XTM #25) has an edge back to an origin.
+/// Gives the signal path of a PL400 flow (`wbs_plugin::path`): its carts added into it. Its origin is the cart library
+/// ("cart: PL400 <n>"), so the signal map (XTM (Ward-Beck XTM console) issue 25) has an edge back to an origin.
 ///
 /// Why: the path view of the XTM explains where each flow comes from.
 fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
-    let n: usize = flow.strip_prefix("wbs-carts-pl400-")?.parse().ok()?;
-    (1..=crate::MODS).contains(&n).then(|| hop_of(&crate::state(), n - 1))
+    let player_number: usize = flow.strip_prefix("wbs-carts-pl400-")?.parse().ok()?;
+    (1..=crate::PLAYERS).contains(&player_number).then(|| hop_of(&crate::state(), player_number - 1))
 }
 
-/// Gives the hop of PL400 `m` (0-based) from state `s`: the carts it holds now are in its step, so the path (and the
-/// SDP that prints it) changes when a cart is loaded or emptied.
+/// Gives the hop of PL400 `player` (0-based) from state `state`: the carts it holds now are in its step, so the path
+/// (and the SDP (Session Description Protocol) that prints it) changes when a cart is loaded or emptied.
 ///
 /// Why: `hop` and the test (host/tests/sdp_paths.rs, the SDP contract) use it.
-fn hop_of(s: &crate::State, m: usize) -> wbs_plugin::path::Hop {
-    let n = m + 1;
+fn hop_of(state: &crate::State, player: usize) -> wbs_plugin::path::Hop {
+    let player_number = player + 1;
     let carts: Vec<String> = (0..crate::CARTS)
-        .filter(|&c| !s.carts[m][c].track.is_empty())
-        .map(|c| format!("CART {} {}", c + 1, s.carts[m][c].track))
+        .filter(|&cart| !state.carts[player][cart].track.is_empty())
+        .map(|cart| format!("CART {} {}", cart + 1, state.carts[player][cart].track))
         .collect();
     let held = if carts.is_empty() { "no cart loaded".to_string() } else { carts.join(", ") };
     wbs_plugin::path::Hop::new()
-        .origin(format!("cart: PL400 {n}"))
-        .step(format!("PL400 #{n} cart player: its four carts summed ({held}), files off the cart library, stereo 48 kHz"))
+        .origin(format!("cart: PL400 {player_number}"))
+        .step(format!("PL400 #{player_number} cart player: its four carts summed ({held}), files off the cart library, stereo 48 kHz"))
 }
 
-/// Gives the parameters of the CARTS rack for the registry (wbs_plugin::params): for each PL400, its screw and its four
+/// Gives the parameters of the CARTS rack for the registry (`wbs_plugin::params`): for each PL400, its screw and its four
 /// carts (carts/<n>/<c>/…: PLAYING and LOOP, and the keys that change them).
 ///
-/// Why: IS-07, IS-12, the API card and LOGIC read and set the rack through these parameters.
-pub fn params() -> Vec<wbs_plugin::params::Param> {
+/// Why: IS-07, IS-12, the API (Application Programming Interface) card and LOGIC read and set the rack through these
+/// parameters.
+pub fn parameters() -> Vec<wbs_plugin::params::Param> {
     use wbs_plugin::params::Param;
-    const M: &str = "carts";
-    const A: &str = "/api/carts";
-    let mut v = Vec::new();
-    for m in 0..crate::MODS {
-        let (p, l) = (format!("carts/{}", m + 1), format!("PL400 {}", m + 1));
-        v.push(Param::action(M, format!("{p}/screw"), format!("{l} · NEXT 4")).write(A, format!(r#"{{"screw": {m}}}"#)));
-        for c in 0..crate::CARTS {
-            let (cp, cl, r) = (format!("{p}/{}", c + 1), format!("{l} CART {}", c + 1), format!("/modules/{m}/carts/{c}"));
-            v.push(Param::boolean(M, format!("{cp}/playing"), format!("{cl} · PLAYING")).read(A, format!("{r}/playing")));
-            v.push(Param::action(M, format!("{cp}/play"), format!("{cl} · PLAY / STOP")).write(A, format!(r#"{{"play": [{m}, {c}]}}"#)).on_air());
-            v.push(Param::boolean(M, format!("{cp}/loop"), format!("{cl} · LOOP")).read(A, format!("{r}/loop")));
-            v.push(Param::action(M, format!("{cp}/loop/toggle"), format!("{cl} · LOOP KEY")).write(A, format!(r#"{{"loop": [{m}, {c}]}}"#)));
-            v.push(Param::text(M, format!("{cp}/track"), format!("{cl} · TRACK")).read(A, format!("{r}/name")));
+    const PLUGIN: &str = "carts";
+    const ENDPOINT: &str = "/api/carts";
+    let mut parameters = Vec::new();
+    for player in 0..crate::PLAYERS {
+        let (path, label) = (format!("carts/{}", player + 1), format!("PL400 {}", player + 1));
+        parameters.push(Param::action(PLUGIN, format!("{path}/screw"), format!("{label} · NEXT 4")).write(ENDPOINT, format!(r#"{{"screw": {player}}}"#)));
+        for cart in 0..crate::CARTS {
+            let (cart_path, cart_label, pointer) = (format!("{path}/{}", cart + 1), format!("{label} CART {}", cart + 1), format!("/modules/{player}/carts/{cart}"));
+            parameters.push(Param::boolean(PLUGIN, format!("{cart_path}/playing"), format!("{cart_label} · PLAYING")).read(ENDPOINT, format!("{pointer}/playing")));
+            parameters.push(Param::action(PLUGIN, format!("{cart_path}/play"), format!("{cart_label} · PLAY / STOP")).write(ENDPOINT, format!(r#"{{"play": [{player}, {cart}]}}"#)).on_air());
+            parameters.push(Param::boolean(PLUGIN, format!("{cart_path}/loop"), format!("{cart_label} · LOOP")).read(ENDPOINT, format!("{pointer}/loop")));
+            parameters.push(Param::action(PLUGIN, format!("{cart_path}/loop/toggle"), format!("{cart_label} · LOOP KEY")).write(ENDPOINT, format!(r#"{{"loop": [{player}, {cart}]}}"#)));
+            parameters.push(Param::text(PLUGIN, format!("{cart_path}/track"), format!("{cart_label} · TRACK")).read(ENDPOINT, format!("{pointer}/name")));
         }
     }
-    v
+    parameters
 }
 
 #[cfg(test)]
@@ -111,33 +113,33 @@ mod tests {
     /// The path of a PL400 flow follows the carts on it: a cart loaded shows in it, a cart emptied leaves it.
     #[test]
     fn the_path_follows_what_is_added_and_taken() {
-        let words = |s: &crate::State| super::hop_of(s, 1).steps.join(" | ");
-        let mut s = crate::State::empty();
-        let empty = words(&s);
+        let words = |state: &crate::State| super::hop_of(state, 1).steps.join(" | ");
+        let mut state = crate::State::empty();
+        let empty = words(&state);
         assert!(empty.contains("no cart loaded"), "{empty}");
         // CART 2 of PL400 #2 (the playlist place 5 + 1) takes a file
-        s.pl_mut().tracks = vec![String::new(); 5];
-        s.pl_mut().tracks.push("Jingles/top.wav".into());
-        crate::player::lay(&mut s);
-        let loaded = words(&s);
+        state.editable_playlist().tracks = vec![String::new(); 5];
+        state.editable_playlist().tracks.push("Jingles/top.wav".into());
+        crate::player::lay(&mut state);
+        let loaded = words(&state);
         assert_ne!(loaded, empty);
         assert!(loaded.contains("CART 2 Jingles/top.wav"), "{loaded}");
         // … and gives it up
-        s.pl_mut().tracks.truncate(5);
-        crate::player::lay(&mut s);
-        assert_eq!(words(&s), empty);
+        state.editable_playlist().tracks.truncate(5);
+        crate::player::lay(&mut state);
+        assert_eq!(words(&state), empty);
         assert!(super::hop("wbs-carts-pl400-2").is_some() && super::hop("wbs-carts-pl400-9").is_none());
     }
 
     #[test]
     fn every_parameter_reads_a_value_and_its_body_parses() {
-        let st = crate::status();
-        for p in super::params() {
-            if let Some((_, ptr)) = &p.get {
-                assert!(st.pointer(ptr).is_some(), "{} reads nothing at {ptr}", p.path);
+        let status = crate::status();
+        for parameter in super::parameters() {
+            if let Some((_, pointer)) = &parameter.get {
+                assert!(status.pointer(pointer).is_some(), "{} reads nothing at {pointer}", parameter.path);
             }
-            if p.set.is_some() {
-                p.body(&serde_json::Value::Null).unwrap_or_else(|e| panic!("{e}"));
+            if parameter.set.is_some() {
+                parameter.body(&serde_json::Value::Null).unwrap_or_else(|error| panic!("{error}"));
             }
         }
     }
@@ -145,7 +147,7 @@ mod tests {
     #[test]
     fn the_app_declares_itself() {
         wbs_plugin::shape::declare(&super::APP);
-        let a = wbs_plugin::shape::app_of("wbs-carts-pl400-8").unwrap();
-        assert_eq!((a.name, a.domain.name()), ("CARTS", "PLAYOUT"), "wbs-carts-pl400-8");
+        let application = wbs_plugin::shape::app_of("wbs-carts-pl400-8").unwrap();
+        assert_eq!((application.name, application.domain.name()), ("CARTS", "PLAYOUT"), "wbs-carts-pl400-8");
     }
 }

@@ -1,77 +1,77 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The player side of the CARTS rack: loads the tracks into the carts and writes the four PL400 flows.
 //!
-//! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API and the disk.
+//! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API (Application Programming Interface) and the disk.
 //! Used by: lib.rs (`start`), api.rs (`lay`, `STARTED`).
 
-use crate::{decode, flow_id, state, Cart, State, CARTS, MODS, SAMPLE_RATE, SR};
+use crate::{decode, flow_id, state, Cart, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use wbs_mxl::{current_tai_ns, engine, MxlFlow};
 
-/// The largest block that the write loop writes at one time: 100 ms of samples.
-const MAX_BLOCK: u64 = SR / 10;
+/// The largest block that the write loop writes at one time: 100 milliseconds of samples.
+const LARGEST_BLOCK: u64 = SAMPLES_PER_SECOND / 10;
 /// The length of the ring of each flow, in seconds.
-const RING_S: usize = 2;
+const RING_SECONDS: usize = 2;
 
 /// Gives the decoded files, by library path. It keeps only the files that a cart holds.
 ///
 /// Why: two carts with the same track share one decoded copy, and a track that comes back does not decode again.
 fn cache() -> MutexGuard<'static, HashMap<String, Arc<Vec<f32>>>> {
-    static C: OnceLock<Mutex<HashMap<String, Arc<Vec<f32>>>>> = OnceLock::new();
-    C.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Vec<f32>>>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Gives the library paths that a thread decodes now. Why: a path is decoded only once at a time.
 fn decoding() -> MutexGuard<'static, HashSet<String>> {
-    static D: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    D.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+    static DECODING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    DECODING.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Gives each cart the track that its place in the playlist holds. A cart with a changed track stops and loads it.
 /// A new thread decodes each file that is not in the cache, outside the state lock.
 ///
 /// Why: each change of the playlist (screw, assign, add, remove, move, select, rescan) must reach the carts.
-pub(crate) fn lay(s: &mut State) {
+pub(crate) fn lay(state: &mut State) {
     let mut want: Vec<String> = Vec::new();
-    for m in 0..MODS {
-        for c in 0..CARTS {
-            let t = s.pl().track(m, c).to_string();
-            let cart = &mut s.carts[m][c];
-            if cart.track != t {
-                *cart = Cart { track: t.clone(), ..Default::default() };
+    for player in 0..PLAYERS {
+        for cart in 0..CARTS {
+            let track = state.playlist().track(player, cart).to_string();
+            let cart = &mut state.carts[player][cart];
+            if cart.track != track {
+                *cart = Cart { track: track.clone(), ..Default::default() };
             }
-            if !t.is_empty() {
+            if !track.is_empty() {
                 if cart.pcm.is_none() {
-                    cart.pcm = cache().get(&t).cloned();
+                    cart.pcm = cache().get(&track).cloned();
                 }
-                want.push(t);
+                want.push(track);
             }
         }
     }
-    cache().retain(|k, _| want.contains(k));
-    for t in want {
-        if cache().contains_key(&t) || !decoding().insert(t.clone()) {
+    cache().retain(|path, _| want.contains(path));
+    for track in want {
+        if cache().contains_key(&track) || !decoding().insert(track.clone()) {
             continue;
         }
-        let full = s.dir.join(&t);
+        let full = state.directory.join(&track);
         std::thread::Builder::new()
             .name("carts-decode".into())
             .spawn(move || {
-                let r = decode::decode(&full, SAMPLE_RATE);
-                decoding().remove(&t);
-                let mut s = state();
-                match r {
+                let decoded = decode::decode(&full, SAMPLE_RATE);
+                decoding().remove(&track);
+                let mut state = crate::state();
+                match decoded {
                     Ok(pcm) => {
                         let pcm = Arc::new(pcm);
-                        cache().insert(t.clone(), pcm.clone());
-                        s.carts.iter_mut().flatten().filter(|c| c.track == t).for_each(|c| c.pcm = Some(pcm.clone()));
+                        cache().insert(track.clone(), pcm.clone());
+                        state.carts.iter_mut().flatten().filter(|cart| cart.track == track).for_each(|cart| cart.pcm = Some(pcm.clone()));
                     }
-                    Err(e) => {
-                        wbs_log::warn("carts", &e);
-                        s.carts.iter_mut().flatten().filter(|c| c.track == t).for_each(|c| c.error = e.clone());
+                    Err(error) => {
+                        wbs_log::warn("carts", &error);
+                        state.carts.iter_mut().flatten().filter(|cart| cart.track == track).for_each(|cart| cart.error = error.clone());
                     }
                 }
             })
@@ -84,7 +84,7 @@ pub(crate) static STARTED: AtomicBool = AtomicBool::new(false);
 
 /// Loads the carts and starts the write loop of the four PL400 flows. A second call does nothing.
 ///
-/// Why: plugin.rs calls it 3 s after the Tap starts, when the MXL engine is up.
+/// Why: plugin.rs calls it 3 seconds after the Tap starts, when the MXL (Media eXchange Layer) engine is up.
 pub fn start() {
     if STARTED.swap(true, Ordering::AcqRel) {
         return;
@@ -93,9 +93,10 @@ pub fn start() {
     std::thread::Builder::new().name("carts".into()).spawn(write_loop).ok();
 }
 
-/// Gives the TAI clock as a sample count at SAMPLE_RATE. Why: the flows are written at TAI sample positions.
+/// Gives the TAI (International Atomic Time) clock as a sample count at `SAMPLE_RATE`. Why: the flows are written at
+/// TAI sample positions.
 fn now_sample() -> u64 {
-    (current_tai_ns() as u128 * SR as u128 / 1_000_000_000) as u64
+    (current_tai_ns() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64
 }
 
 /// Opens the four PL400 flows and writes them forever: each pass adds the playing carts of each PL400 into one
@@ -103,39 +104,39 @@ fn now_sample() -> u64 {
 ///
 /// Why: the PL400s are MXL transmitters. The router, the meters and AES67 take their audio from these flows.
 fn write_loop() {
-    let e = engine();
-    let flows: Vec<Arc<MxlFlow>> = (0..MODS)
-        .map(|m| {
-            let f = Arc::new(MxlFlow::new(&e.shm_base_dir(), &e.domain_id(), &flow_id(m), &format!("PL400 {}", m + 1), SAMPLE_RATE, 2, SR as usize * RING_S, 256, "generator"));
-            f.ensure_open();
-            wbs_mxl::register_flow(f.clone());
-            f
+    let mxl_engine = engine();
+    let flows: Vec<Arc<MxlFlow>> = (0..PLAYERS)
+        .map(|player| {
+            let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), &flow_id(player), &format!("PL400 {}", player + 1), SAMPLE_RATE, 2, SAMPLES_PER_SECOND as usize * RING_SECONDS, 256, "generator"));
+            flow.ensure_open();
+            wbs_mxl::register_flow(flow.clone());
+            flow
         })
         .collect();
-    wbs_log::info("carts", &format!("{MODS} PL400 cart players ready (library {})", crate::library_dir().display()));
-    let mut cursor = now_sample().saturating_sub(SR / 100);
-    // The pace: 5 ms while a player sounds (above -100 dBFS), 20 ms once all were silent for 4 s
+    wbs_log::info("carts", &format!("{PLAYERS} PL400 cart players ready (library {})", crate::library_directory().display()));
+    let mut cursor = now_sample().saturating_sub(SAMPLES_PER_SECOND / 100);
+    // The pace: 5 milliseconds while a player sounds (above -100 dBFS), 20 milliseconds once all were silent for 4 seconds
     // (Ward-Beck-Audio-Tap#38). Why: the PL400s wrote silence 200 times a second with nothing playing. A cart that
-    // starts at rest sounds at most one rest (20 ms) late.
+    // starts at rest sounds at most one rest (20 milliseconds) late.
     let mut sound = Instant::now();
     loop {
         let now = now_sample();
-        if now <= cursor || now - cursor > MAX_BLOCK * 4 {
-            if now.abs_diff(cursor) > MAX_BLOCK * 4 {
-                cursor = now.saturating_sub(SR / 100);
+        if now <= cursor || now - cursor > LARGEST_BLOCK * 4 {
+            if now.abs_diff(cursor) > LARGEST_BLOCK * 4 {
+                cursor = now.saturating_sub(SAMPLES_PER_SECOND / 100);
             }
             std::thread::sleep(Duration::from_millis(2));
             continue;
         }
-        let n = (now - cursor).min(MAX_BLOCK) as usize;
-        let mut outs: Vec<[Vec<f64>; 2]> = (0..MODS).map(|_| [vec![0.0; n], vec![0.0; n]]).collect();
+        let frames = (now - cursor).min(LARGEST_BLOCK) as usize;
+        let mut outputs: Vec<[Vec<f64>; 2]> = (0..PLAYERS).map(|_| [vec![0.0; frames], vec![0.0; frames]]).collect();
         {
-            let mut s = state();
-            let loops = s.pl().loops;
-            for (m, out) in outs.iter_mut().enumerate() {
-                for c in 0..CARTS {
-                    let lp = loops[m][c];
-                    let cart = &mut s.carts[m][c];
+            let mut state = state();
+            let loops = state.playlist().loops;
+            for (player, out) in outputs.iter_mut().enumerate() {
+                for cart in 0..CARTS {
+                    let looping = loops[player][cart];
+                    let cart = &mut state.carts[player][cart];
                     if !cart.playing {
                         continue;
                     }
@@ -145,28 +146,28 @@ fn write_loop() {
                         cart.playing = false;
                         continue;
                     }
-                    for k in 0..n {
-                        if cart.pos >= frames {
-                            if lp {
-                                cart.pos = 0;
+                    for frame in 0..frames {
+                        if cart.position >= frames {
+                            if looping {
+                                cart.position = 0;
                             } else {
                                 cart.playing = false;
-                                cart.pos = 0;
+                                cart.position = 0;
                                 break;
                             }
                         }
-                        out[0][k] += pcm[cart.pos * 2] as f64;
-                        out[1][k] += pcm[cart.pos * 2 + 1] as f64;
-                        cart.pos += 1;
+                        out[0][frame] += pcm[cart.position * 2] as f64;
+                        out[1][frame] += pcm[cart.position * 2 + 1] as f64;
+                        cart.position += 1;
                     }
                 }
             }
         }
-        let heard = outs.iter().any(|o| o.iter().any(|c| c.iter().any(|v| v.abs() > 1e-5)));
-        for (f, out) in flows.iter().zip(outs) {
-            wbs_mxl::write_planar_at(f, cursor, &out);
+        let heard = outputs.iter().any(|output| output.iter().any(|channel| channel.iter().any(|sample| sample.abs() > 1e-5)));
+        for (flow, out) in flows.iter().zip(outputs) {
+            wbs_mxl::write_planar_at(flow, cursor, &out);
         }
-        cursor += n as u64;
+        cursor += frames as u64;
         if heard {
             sound = Instant::now();
         }

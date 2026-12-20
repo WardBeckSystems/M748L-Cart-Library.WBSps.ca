@@ -20,137 +20,137 @@ import { dotNameSvg, fitDots, setDotName } from '../../src/views/xtm/lib/dot-nam
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu } from '../../src/views/xtm/lib/dot-select';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
 
-/** Escapes text for HTML. */
-const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+/** Escapes text for HTML (HyperText Markup Language). */
+const escapeHtml = (text: unknown) => String(text ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** The characters in each line, and the lines on each page. Why: the red lists have a fixed size. */
-const COLS = 16;
+const COLUMNS = 16;
 const LINES = 7;
 
 /** The picks and the pages of this browser, and the time of the first DELETE push. Why: the TAP does not keep them. */
-const ui = { libPage: 0, plPage: 0, libPick: '', plPick: -1, deleteArmed: 0 };
+const ui = { libraryPage: 0, playlistPage: 0, libraryPick: '', playlistPick: -1, deleteArmed: 0 };
 
-/** Draws one red line of a list, green when picked (css .wbs-sels-dm). It has a fixed width; a longer name is cut to fit. Why: all the lists use it. */
-function line(text: string, attrs: string, on: boolean, title: string): string {
-  const t = fitDots(text.toUpperCase(), COLS);
-  return `<button type="button" class="wbs-sel${on ? ' active' : ''}" aria-pressed="${on}" ${attrs} title="${esc(title)}"><span class="dm-name" style="--dm-cols:${COLS}"><span class="dm-sr">${esc(text)}</span>`
-    + dotNameSvg(t, COLS, 'red').replace('<svg ', '<svg class="dm-r" ') + dotNameSvg(t, COLS, 'green').replace('<svg ', '<svg class="dm-g" ') + '</span></button>';
+/** Draws one red line of a list, green when picked (the style class `.wbs-sels-dm`). It has a fixed width; a longer name is cut to fit. Why: all the lists use it. */
+function line(text: string, attributes: string, on: boolean, title: string): string {
+  const fitted = fitDots(text.toUpperCase(), COLUMNS);
+  return `<button type="button" class="wbs-sel${on ? ' active' : ''}" aria-pressed="${on}" ${attributes} title="${escapeHtml(title)}"><span class="dm-name" style="--dm-cols:${COLUMNS}"><span class="dm-sr">${escapeHtml(text)}</span>`
+    + dotNameSvg(fitted, COLUMNS, 'red').replace('<svg ', '<svg class="dm-r" ') + dotNameSvg(fitted, COLUMNS, 'green').replace('<svg ', '<svg class="dm-g" ') + '</span></button>';
 }
 /** An empty line. Why: each list shows LINES lines, also when it has fewer items. */
 const blankLine = '<div class="wbs-sel cl-blank" aria-hidden="true"></div>';
 
-/** Gives the number of pages for `n` lines (min. 1). */
-const pages = (n: number) => Math.max(1, Math.ceil(n / LINES));
+/** Gives the number of pages for `lineCount` lines (at least 1). */
+const pages = (lineCount: number) => Math.max(1, Math.ceil(lineCount / LINES));
 /** Draws one key; it is disabled without the TAP. Why: all the groups use it. */
-const key = (label: string, attrs: string, title: string, on = false, enabled = true) =>
-  `<button type="button" class="wbs-key${on ? ' active' : ''}" aria-pressed="${on}" ${attrs} title="${esc(title)}"${enabled && carts.online ? '' : ' disabled'}>${label}</button>`;
+const key = (label: string, attributes: string, title: string, on = false, enabled = true) =>
+  `<button type="button" class="wbs-key${on ? ' active' : ''}" aria-pressed="${on}" ${attributes} title="${escapeHtml(title)}"${enabled && carts.online ? '' : ' disabled'}>${label}</button>`;
 
 /** Draws the LIBRARY group: one page of files and its keys. */
-function libraryGrp(): string {
-  const lib = carts.s.library;
-  ui.libPage = Math.min(ui.libPage, pages(lib.length) - 1);
-  const shown = lib.slice(ui.libPage * LINES, ui.libPage * LINES + LINES);
-  const lines = shown.map((t) => line(t.name, `data-cl-lib="${esc(t.path)}"`, t.path === ui.libPick, `${t.path} · ${clock(t.secs)}`));
-  if (!lib.length) lines.push(line(carts.online ? 'NO FILES' : 'NO TAP', 'data-cl-none disabled', false, carts.online ? `Put audio files in ${carts.s.dir}, then RESCAN` : 'Start the Ward-Beck Audio Tap: it holds the library'));
+function libraryGroup(): string {
+  const library = carts.s.library;
+  ui.libraryPage = Math.min(ui.libraryPage, pages(library.length) - 1);
+  const shown = library.slice(ui.libraryPage * LINES, ui.libraryPage * LINES + LINES);
+  const lines = shown.map((item) => line(item.name, `data-cl-lib="${escapeHtml(item.path)}"`, item.path === ui.libraryPick, `${item.path} · ${clock(item.secs)}`));
+  if (!library.length) lines.push(line(carts.online ? 'NO FILES' : 'NO TAP', 'data-cl-none disabled', false, carts.online ? `Put audio files in ${carts.s.dir}, then RESCAN` : 'Start the Ward-Beck Audio Tap: it holds the library'));
   while (lines.length < LINES) lines.push(blankLine);
-  return `<div class="wbs-mod-grp cl-list" data-title="LIBRARY ${ui.libPage + 1}/${pages(lib.length)}" title="${esc(carts.s.dir)}">
+  return `<div class="wbs-mod-grp cl-list" data-title="LIBRARY ${ui.libraryPage + 1}/${pages(library.length)}" title="${escapeHtml(carts.s.dir)}">
       <div class="wbs-sels wbs-sels-dm" role="listbox" aria-label="Library">${lines.join('')}</div>
-      <div class="wbs-keys" style="--wbs-keys:4">${key('◀', 'data-cl-page="lib:-1"', 'The page before')}${key('▶', 'data-cl-page="lib:1"', 'The next page')}${key('ADD', 'data-cl-add', 'ADD the picked file at the end of the playlist', false, !!ui.libPick)}${key('RESCAN', 'data-cl-rescan', `Read the library folder again (${carts.s.dir})`)}</div>
+      <div class="wbs-keys" style="--wbs-keys:4">${key('◀', 'data-cl-page="lib:-1"', 'The page before')}${key('▶', 'data-cl-page="lib:1"', 'The next page')}${key('ADD', 'data-cl-add', 'ADD the picked file at the end of the playlist', false, !!ui.libraryPick)}${key('RESCAN', 'data-cl-rescan', `Read the library folder again (${carts.s.dir})`)}</div>
     </div>`;
 }
 
 /** Draws the TRACKS group: one page of the playlist and its keys. */
-function tracksGrp(): string {
-  const tr = carts.s.tracks;
-  ui.plPage = Math.min(ui.plPage, pages(tr.length) - 1);
-  if (ui.plPick >= tr.length) ui.plPick = -1;
-  const from = ui.plPage * LINES;
-  const lines = tr.slice(from, from + LINES).map((p, k) => {
-    const i = from + k;
-    return line(`${String(i + 1).padStart(2, '0')} ${p ? nameOf(carts.s, p) : '-'}`, `data-cl-track="${i}"`, i === ui.plPick, p ? `${i + 1}: ${p}` : `${i + 1}: empty`);
+function tracksGroup(): string {
+  const tracks = carts.s.tracks;
+  ui.playlistPage = Math.min(ui.playlistPage, pages(tracks.length) - 1);
+  if (ui.playlistPick >= tracks.length) ui.playlistPick = -1;
+  const from = ui.playlistPage * LINES;
+  const lines = tracks.slice(from, from + LINES).map((path, offset) => {
+    const place = from + offset;
+    return line(`${String(place + 1).padStart(2, '0')} ${path ? nameOf(carts.s, path) : '-'}`, `data-cl-track="${place}"`, place === ui.playlistPick, path ? `${place + 1}: ${path}` : `${place + 1}: empty`);
   });
   while (lines.length < LINES) lines.push(blankLine);
-  const picked = ui.plPick >= 0;
-  return `<div class="wbs-mod-grp cl-list" data-title="TRACKS ${ui.plPage + 1}/${pages(tr.length)}">
+  const picked = ui.playlistPick >= 0;
+  return `<div class="wbs-mod-grp cl-list" data-title="TRACKS ${ui.playlistPage + 1}/${pages(tracks.length)}">
       <div class="wbs-sels wbs-sels-dm" role="listbox" aria-label="The playlist's tracks">${lines.join('')}</div>
       <div class="wbs-keys" style="--wbs-keys:5">${key('◀', 'data-cl-page="pl:-1"', 'The page before')}${key('▶', 'data-cl-page="pl:1"', 'The next page')}${key('UP', 'data-cl-move="-1"', 'Move the picked track up', false, picked)}${key('DOWN', 'data-cl-move="1"', 'Move the picked track down', false, picked)}${key('REMOVE', 'data-cl-remove', 'Take the picked track out of the playlist', false, picked)}</div>
     </div>`;
 }
 
-/** Draws the PLAYLIST group: the screen and its keys. DELETE is armed for 3 s after the first push. */
-function playlistGrp(): string {
-  const s = carts.s, armed = Date.now() - ui.deleteArmed < 3000;
+/** Draws the PLAYLIST group: the screen and its keys. DELETE is armed for 3 seconds after the first push. */
+function playlistGroup(): string {
+  const state = carts.s, armed = Date.now() - ui.deleteArmed < 3000;
   return `<div class="wbs-mod-grp cl-pl" data-title="PLAYLIST">
-      <span class="dm-name cl-pl-scr" role="button" tabindex="0" aria-haspopup="listbox" data-cl-pl-scr aria-label="${esc(`Playlist ${s.current}: the list`)}" title="${esc(`${s.current}: ${s.tracks.length} tracks${s.dirty ? ' · changes not saved' : ''}`)}"></span>
-      <div class="wbs-keys" style="--wbs-keys:5">${key('BACK', 'data-cl-step="-1"', 'The playlist before', false, s.playlists.length > 1)}${key('NEXT', 'data-cl-step="1"', 'The next playlist', false, s.playlists.length > 1)}${key('SAVE', 'data-cl-save', s.dirty ? 'SAVE: keep the changes (lit: not kept yet)' : 'SAVE: every playlist kept', s.dirty)}${key('SAVE AS', 'data-cl-save-as', 'SAVE AS: a copy under a new name')}${key('DELETE', 'data-cl-delete', armed ? 'Press again to throw this playlist away' : 'DELETE: press twice', armed, s.playlists.length > 1)}</div>
+      <span class="dm-name cl-pl-scr" role="button" tabindex="0" aria-haspopup="listbox" data-cl-pl-scr aria-label="${escapeHtml(`Playlist ${state.current}: the list`)}" title="${escapeHtml(`${state.current}: ${state.tracks.length} tracks${state.dirty ? ' · changes not saved' : ''}`)}"></span>
+      <div class="wbs-keys" style="--wbs-keys:5">${key('BACK', 'data-cl-step="-1"', 'The playlist before', false, state.playlists.length > 1)}${key('NEXT', 'data-cl-step="1"', 'The next playlist', false, state.playlists.length > 1)}${key('SAVE', 'data-cl-save', state.dirty ? 'SAVE: keep the changes (lit: not kept yet)' : 'SAVE: every playlist kept', state.dirty)}${key('SAVE AS', 'data-cl-save-as', 'SAVE AS: a copy under a new name')}${key('DELETE', 'data-cl-delete', armed ? 'Press again to throw this playlist away' : 'DELETE: press twice', armed, state.playlists.length > 1)}</div>
     </div>`;
 }
 
 /** Draws the whole LIBRARY module. Why: the carts view puts it first in the rack. */
 export function libraryHtml(): string {
-  return `<section class="wbs-mod cl-mod" aria-label="Cart library" title="${esc(`The cart library: ${carts.s.dir || 'the TAP\'s ~/Music/Carts'}`)}">
+  return `<section class="wbs-mod cl-mod" aria-label="Cart library" title="${escapeHtml(`The cart library: ${carts.s.dir || 'the TAP\'s ~/Music/Carts'}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M748L</span></div>
-    ${playlistGrp()}${libraryGrp()}${tracksGrp()}
+    ${playlistGroup()}${libraryGroup()}${tracksGroup()}
     <div class="wbs-mod-does">CART LIBRARY</div>
   </section>`;
 }
 
 /** Updates the playlist name on its screen: green while a cart plays, red when no cart plays. Why: the carts view calls it after each answer of the TAP. */
 export function paintLibrary(root: ParentNode): void {
-  const scr = root.querySelector<HTMLElement>('[data-cl-pl-scr]');
-  if (!scr) return;
-  const live = carts.s.modules.some((m) => m.carts.some((c) => c.playing));
+  const screen = root.querySelector<HTMLElement>('[data-cl-pl-scr]');
+  if (!screen) return;
+  const live = carts.s.modules.some((module) => module.carts.some((cart) => cart.playing));
   const text = carts.online ? carts.s.current : 'NO TAP';
   const look = `${text}|${live}`;
-  if (scr.dataset.dm !== look) { scr.dataset.dm = look; setDotName(scr, text, COLS, live ? 'green' : 'red'); }
+  if (screen.dataset.dm !== look) { screen.dataset.dm = look; setDotName(screen, text, COLUMNS, live ? 'green' : 'red'); }
 }
 
 /** Handles a click in the LIBRARY. Gives true when the click was for the LIBRARY (it calls `redraw` when needed). Why: the carts view sends each click here first. */
-export function libraryClick(e: Event, redraw: () => void): boolean {
-  const t = e.target as HTMLElement;
-  const s = carts.s;
-  const scr = t.closest<HTMLElement>('[data-cl-pl-scr]');
-  if (scr) {
-    e.preventDefault();
-    if (dotMenuOpenFrom(scr)) { closeDotMenu(); return true; }
-    openDotMenu(scr, s.playlists.map((p) => ({ value: p, label: p })), s.current, (v) => { if (v !== s.current) void carts.send({ select: v }); }, scr, 'Playlist');
+export function libraryClick(clickEvent: Event, redraw: () => void): boolean {
+  const target = clickEvent.target as HTMLElement;
+  const state = carts.s;
+  const screen = target.closest<HTMLElement>('[data-cl-pl-scr]');
+  if (screen) {
+    clickEvent.preventDefault();
+    if (dotMenuOpenFrom(screen)) { closeDotMenu(); return true; }
+    openDotMenu(screen, state.playlists.map((playlist) => ({ value: playlist, label: playlist })), state.current, (picked) => { if (picked !== state.current) void carts.send({ select: picked }); }, screen, 'Playlist');
     return true;
   }
-  const b = t.closest<HTMLButtonElement>('button');
-  if (!b || b.disabled || !b.closest('.cl-mod')) return false;
-  if (b.dataset.clLib !== undefined) { ui.libPick = ui.libPick === b.dataset.clLib ? '' : b.dataset.clLib; redraw(); return true; }
-  if (b.dataset.clTrack !== undefined) { const i = +b.dataset.clTrack; ui.plPick = ui.plPick === i ? -1 : i; redraw(); return true; }
-  if (b.dataset.clPage) {
-    const [which, d] = b.dataset.clPage.split(':') as ['lib' | 'pl', string];
-    const n = pages(which === 'lib' ? s.library.length : s.tracks.length);
-    const k = which === 'lib' ? 'libPage' : 'plPage';
-    ui[k] = (ui[k] + +d + n) % n;
+  const button = target.closest<HTMLButtonElement>('button');
+  if (!button || button.disabled || !button.closest('.cl-mod')) return false;
+  if (button.dataset.clLib !== undefined) { ui.libraryPick = ui.libraryPick === button.dataset.clLib ? '' : button.dataset.clLib; redraw(); return true; }
+  if (button.dataset.clTrack !== undefined) { const place = +button.dataset.clTrack; ui.playlistPick = ui.playlistPick === place ? -1 : place; redraw(); return true; }
+  if (button.dataset.clPage) {
+    const [which, direction] = button.dataset.clPage.split(':') as ['lib' | 'pl', string];
+    const pageCount = pages(which === 'lib' ? state.library.length : state.tracks.length);
+    const pageKey = which === 'lib' ? 'libraryPage' : 'playlistPage';
+    ui[pageKey] = (ui[pageKey] + +direction + pageCount) % pageCount;
     redraw();
     return true;
   }
-  if (b.dataset.clAdd !== undefined && ui.libPick) {
-    void carts.send({ add: ui.libPick }).then(() => { ui.plPage = pages(carts.s.tracks.length) - 1; ui.plPick = carts.s.tracks.length - 1; redraw(); });
+  if (button.dataset.clAdd !== undefined && ui.libraryPick) {
+    void carts.send({ add: ui.libraryPick }).then(() => { ui.playlistPage = pages(carts.s.tracks.length) - 1; ui.playlistPick = carts.s.tracks.length - 1; redraw(); });
     return true;
   }
-  if (b.dataset.clRescan !== undefined) { void carts.send({ rescan: true }); return true; }
-  if (b.dataset.clMove && ui.plPick >= 0) {
-    const d = +b.dataset.clMove, to = ui.plPick + d;
-    if (to < 0 || to >= s.tracks.length) return true;
-    void carts.send({ move: [ui.plPick, d] }).then(() => { ui.plPick = to; ui.plPage = Math.floor(to / LINES); redraw(); });
+  if (button.dataset.clRescan !== undefined) { void carts.send({ rescan: true }); return true; }
+  if (button.dataset.clMove && ui.playlistPick >= 0) {
+    const direction = +button.dataset.clMove, to = ui.playlistPick + direction;
+    if (to < 0 || to >= state.tracks.length) return true;
+    void carts.send({ move: [ui.playlistPick, direction] }).then(() => { ui.playlistPick = to; ui.playlistPage = Math.floor(to / LINES); redraw(); });
     return true;
   }
-  if (b.dataset.clRemove !== undefined && ui.plPick >= 0) { void carts.send({ remove: ui.plPick }); ui.plPick = -1; return true; }
-  if (b.dataset.clStep) {
-    const i = s.playlists.indexOf(s.current), n = s.playlists.length;
-    void carts.send({ select: s.playlists[(i + +b.dataset.clStep + n) % n] });
+  if (button.dataset.clRemove !== undefined && ui.playlistPick >= 0) { void carts.send({ remove: ui.playlistPick }); ui.playlistPick = -1; return true; }
+  if (button.dataset.clStep) {
+    const index = state.playlists.indexOf(state.current), playlistCount = state.playlists.length;
+    void carts.send({ select: state.playlists[(index + +button.dataset.clStep + playlistCount) % playlistCount] });
     return true;
   }
-  if (b.dataset.clSave !== undefined) { void carts.send({ save: true }); return true; }
-  if (b.dataset.clSaveAs !== undefined) {
-    openDotKeyboard({ title: 'PLAYLIST', value: s.current, max: COLS, words: s.playlists, done: (v) => { if (v) void carts.send({ save_as: v }); } });
+  if (button.dataset.clSave !== undefined) { void carts.send({ save: true }); return true; }
+  if (button.dataset.clSaveAs !== undefined) {
+    openDotKeyboard({ title: 'PLAYLIST', value: state.current, max: COLUMNS, words: state.playlists, done: (name) => { if (name) void carts.send({ save_as: name }); } });
     return true;
   }
-  if (b.dataset.clDelete !== undefined) {
-    if (Date.now() - ui.deleteArmed < 3000) { ui.deleteArmed = 0; void carts.send({ delete: s.current }); }
+  if (button.dataset.clDelete !== undefined) {
+    if (Date.now() - ui.deleteArmed < 3000) { ui.deleteArmed = 0; void carts.send({ delete: state.current }); }
     else { ui.deleteArmed = Date.now(); redraw(); setTimeout(redraw, 3100); }
     return true;
   }

@@ -4,7 +4,7 @@
 use serde_json::json;
 
 fn main() -> Result<(), String> {
-    println!("library: {}", wbs_carts::library_dir().display());
+    println!("library: {}", wbs_carts::library_directory().display());
     let state = wbs_carts::status();
     let Some(path) = state.pointer("/library/0/path") else { return Err("no audio file in the library".into()) };
     let change = json!({"assign": [0, 0], "track": path}); // the same body as POST /api/carts

@@ -1,50 +1,50 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The API of the CARTS rack: GET and POST /api/carts, and the devices list (GET /api/plugins).
+//! The API (Application Programming Interface) of the CARTS rack: GET and POST /api/carts, and the devices list (GET /api/plugins).
 //!
 //! Why a separate file: the API reads and changes the state, but does not play audio or touch the disk itself.
 //! Used by: lib.rs (re-exports `status`, `post`, `devices`), plugin.rs.
 
 use crate::player::{lay, STARTED};
 use crate::store::{save, scan};
-use crate::{flow_id, state, State, CARTS, MODS, SR, STATE};
+use crate::{flow_id, state, State, CARTS, PLAYERS, SAMPLES_PER_SECOND, STATE};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
 /// Gives the state for GET /api/carts.
 ///
-/// Why: the LIBRARY and PL400 faces of the XTM draw from this answer, and each POST answers with it.
+/// Why: the LIBRARY and PL400 faces of the XTM (Ward-Beck XTM console) draw from this answer, and each POST answers with it.
 pub fn status() -> Value {
-    let s = state();
-    let pl = s.pl();
-    let name_of = |p: &str| s.library.iter().find(|i| i.path == p).map(|i| i.name.clone()).unwrap_or_else(|| Path::new(p).file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default());
-    let secs_of = |p: &str| s.library.iter().find(|i| i.path == p).map(|i| i.secs).unwrap_or(0.0);
-    let modules: Vec<Value> = (0..MODS)
-        .map(|m| {
+    let state = state();
+    let playlist = state.playlist();
+    let name_of = |path: &str| state.library.iter().find(|item| item.path == path).map(|item| item.name.clone()).unwrap_or_else(|| Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+    let seconds_of = |path: &str| state.library.iter().find(|item| item.path == path).map(|item| item.seconds).unwrap_or(0.0);
+    let modules: Vec<Value> = (0..PLAYERS)
+        .map(|player| {
             let carts: Vec<Value> = (0..CARTS)
-                .map(|c| {
-                    let k = &s.carts[m][c];
-                    let secs = k.pcm.as_ref().map(|p| p.len() as f64 / 2.0 / SR as f64).unwrap_or_else(|| secs_of(&k.track));
+                .map(|cart| {
+                    let cart_state = &state.carts[player][cart];
+                    let seconds = cart_state.pcm.as_ref().map(|pcm| pcm.len() as f64 / 2.0 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
                     json!({
-                        "track": k.track, "name": if k.track.is_empty() { String::new() } else { name_of(&k.track) },
-                        "secs": secs, "pos_s": k.pos as f64 / SR as f64, "playing": k.playing, "loop": pl.loops[m][c],
-                        "ready": k.pcm.is_some(), "error": k.error,
+                        "track": cart_state.track, "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
+                        "secs": seconds, "pos_s": cart_state.position as f64 / SAMPLES_PER_SECOND as f64, "playing": cart_state.playing, "loop": playlist.loops[player][cart],
+                        "ready": cart_state.pcm.is_some(), "error": cart_state.error,
                     })
                 })
                 .collect();
-            json!({"flow": flow_id(m), "offset": pl.offsets[m], "carts": carts})
+            json!({"flow": flow_id(player), "offset": playlist.offsets[player], "carts": carts})
         })
         .collect();
     json!({
         "running": STARTED.load(Ordering::Acquire),
-        "dir": s.dir.to_string_lossy(),
-        "library": s.library.iter().map(|i| json!({"path": i.path, "name": i.name, "secs": i.secs})).collect::<Vec<_>>(),
-        "playlists": s.playlists.keys().collect::<Vec<_>>(),
-        "current": s.current,
-        "dirty": s.dirty,
-        "tracks": pl.tracks,
+        "dir": state.directory.to_string_lossy(),
+        "library": state.library.iter().map(|item| json!({"path": item.path, "name": item.name, "secs": item.seconds})).collect::<Vec<_>>(),
+        "playlists": state.playlists.keys().collect::<Vec<_>>(),
+        "current": state.current,
+        "dirty": state.dirty,
+        "tracks": playlist.tracks,
         "modules": modules,
-        "error": s.error,
+        "error": state.error,
     })
 }
 
@@ -55,59 +55,59 @@ pub fn status() -> Value {
 pub fn devices() -> Vec<wbs_plugin::Device> {
     let running = STARTED.load(Ordering::Acquire);
     match STATE.get() {
-        Some(m) => devices_of(&m.lock().unwrap_or_else(|e| e.into_inner()), running),
+        Some(mutex) => devices_of(&mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), running),
         None => devices_of(&State::empty(), false),
     }
 }
 
-/// Makes the devices list from state `s`. Why: `devices` and the test use it.
-fn devices_of(s: &State, running: bool) -> Vec<wbs_plugin::Device> {
+/// Makes the devices list from state `state`. Why: `devices` and the test use it.
+fn devices_of(state: &State, running: bool) -> Vec<wbs_plugin::Device> {
     use wbs_plugin::Device;
-    let mut v = vec![Device {
+    let mut devices = vec![Device {
         id: "library".into(),
         label: "M748L CART LIBRARY".into(),
         kind: "library".into(),
         on: running,
         endpoints: vec!["/api/carts".into()],
-        extra: json!({"dir": s.dir.to_string_lossy(), "tracks": s.library.len(), "playlist": s.current, "playlists": s.playlists.len()}),
+        extra: json!({"dir": state.directory.to_string_lossy(), "tracks": state.library.len(), "playlist": state.current, "playlists": state.playlists.len()}),
         ..Default::default()
     }];
-    for m in 0..MODS {
-        let carts = &s.carts[m];
-        let loaded = carts.iter().filter(|c| !c.track.is_empty()).count();
-        let playing: Vec<usize> = (0..CARTS).filter(|&c| carts[c].playing).map(|c| c + 1).collect();
-        v.push(Device {
-            id: format!("pl400-{}", m + 1),
-            label: format!("PL400 {}", m + 1),
+    for player in 0..PLAYERS {
+        let carts = &state.carts[player];
+        let loaded = carts.iter().filter(|cart| !cart.track.is_empty()).count();
+        let playing: Vec<usize> = (0..CARTS).filter(|&cart| carts[cart].playing).map(|cart| cart + 1).collect();
+        devices.push(Device {
+            id: format!("pl400-{}", player + 1),
+            label: format!("PL400 {}", player + 1),
             kind: "player".into(),
             on: running && !playing.is_empty(),
-            writes: vec![flow_id(m)],
-            endpoints: vec![format!("/api/carts#pl400-{}", m + 1)],
-            extra: json!({"loaded": loaded, "playing": playing, "tracks": carts.iter().map(|c| c.track.clone()).collect::<Vec<_>>()}),
+            writes: vec![flow_id(player)],
+            endpoints: vec![format!("/api/carts#pl400-{}", player + 1)],
+            extra: json!({"loaded": loaded, "playing": playing, "tracks": carts.iter().map(|cart| cart.track.clone()).collect::<Vec<_>>()}),
             ..Default::default()
         });
     }
-    v
+    devices
 }
 
 /// Reads a `[module, cart]` pair and checks its range. Why: play, loop and assign name a cart this way.
-fn mc(v: &Value) -> Result<(usize, usize), String> {
-    let a = v.as_array().filter(|a| a.len() == 2).ok_or("[module, cart]")?;
-    let m = a[0].as_u64().ok_or("module")? as usize;
-    let c = a[1].as_u64().ok_or("cart")? as usize;
-    if m >= MODS || c >= CARTS {
-        return Err(format!("no cart [{m}, {c}]: modules 0-{}, carts 0-{}", MODS - 1, CARTS - 1));
+fn player_and_cart(value: &Value) -> Result<(usize, usize), String> {
+    let pair = value.as_array().filter(|array| array.len() == 2).ok_or("[module, cart]")?;
+    let player = pair[0].as_u64().ok_or("module")? as usize;
+    let cart = pair[1].as_u64().ok_or("cart")? as usize;
+    if player >= PLAYERS || cart >= CARTS {
+        return Err(format!("no cart [{player}, {cart}]: modules 0-{}, carts 0-{}", PLAYERS - 1, CARTS - 1));
     }
-    Ok((m, c))
+    Ok((player, cart))
 }
 
-/// Gives a playlist name: trimmed, upper case, max. 16 characters. Why: the red screen shows 16 characters.
-fn clean_name(v: &Value) -> Result<String, String> {
-    let n = v.as_str().ok_or("a name")?.trim().to_uppercase();
-    if n.is_empty() {
+/// Gives a playlist name: trimmed, upper case, at most 16 characters. Why: the red screen shows 16 characters.
+fn clean_name(value: &Value) -> Result<String, String> {
+    let name = value.as_str().ok_or("a name")?.trim().to_uppercase();
+    if name.is_empty() {
         return Err("a name".into());
     }
-    Ok(n.chars().take(16).collect())
+    Ok(name.chars().take(16).collect())
 }
 
 /// Does one POST /api/carts: each key of the body that it knows, in a fixed order. Gives the new state, or the
@@ -115,122 +115,122 @@ fn clean_name(v: &Value) -> Result<String, String> {
 ///
 /// Why: each key and pick on the LIBRARY and PL400 faces comes here. A playlist pick, SAVE AS and DELETE save at once;
 /// other edits wait for SAVE.
-pub fn post(d: &Map<String, Value>) -> Result<Value, String> {
+pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
     {
-        let mut s = state();
-        if let Some(v) = d.get("play") {
-            let (m, c) = mc(v)?;
-            let k = &mut s.carts[m][c];
-            if k.track.is_empty() {
+        let mut state = state();
+        if let Some(value) = body.get("play") {
+            let (player, cart) = player_and_cart(value)?;
+            let cart_state = &mut state.carts[player][cart];
+            if cart_state.track.is_empty() {
                 return Err("an empty cart: pick a track on its screen".into());
             }
             // The first push plays from the start. The next push stops.
-            k.playing = !k.playing;
-            k.pos = 0;
+            cart_state.playing = !cart_state.playing;
+            cart_state.position = 0;
         }
-        if let Some(v) = d.get("loop") {
-            let (m, c) = mc(v)?;
-            let l = &mut s.pl_mut().loops[m][c];
-            *l = !*l;
+        if let Some(value) = body.get("loop") {
+            let (player, cart) = player_and_cart(value)?;
+            let loop_key = &mut state.editable_playlist().loops[player][cart];
+            *loop_key = !*loop_key;
         }
-        if let Some(v) = d.get("screw") {
-            let m = v.as_u64().ok_or("screw: a module")? as usize;
-            if m >= MODS {
-                return Err(format!("no PL400 {m}"));
+        if let Some(value) = body.get("screw") {
+            let player = value.as_u64().ok_or("screw: a module")? as usize;
+            if player >= PLAYERS {
+                return Err(format!("no PL400 {player}"));
             }
-            let len = s.pl().tracks.len();
-            let p = s.pl_mut();
-            p.offsets[m] += CARTS;
-            if p.offsets[m] >= len {
-                p.offsets[m] = 0;
+            let track_count = state.playlist().tracks.len();
+            let playlist = state.editable_playlist();
+            playlist.offsets[player] += CARTS;
+            if playlist.offsets[player] >= track_count {
+                playlist.offsets[player] = 0;
             }
-            lay(&mut s);
+            lay(&mut state);
         }
-        if let Some(v) = d.get("assign") {
-            let (m, c) = mc(v)?;
-            let t = d.get("track").and_then(Value::as_str).ok_or("track: a library path (\"\" empties the cart)")?.to_string();
-            if !t.is_empty() && !s.library.iter().any(|i| i.path == t) {
-                return Err(format!("{t} is not in the library"));
+        if let Some(value) = body.get("assign") {
+            let (player, cart) = player_and_cart(value)?;
+            let track = body.get("track").and_then(Value::as_str).ok_or("track: a library path (\"\" empties the cart)")?.to_string();
+            if !track.is_empty() && !state.library.iter().any(|item| item.path == track) {
+                return Err(format!("{track} is not in the library"));
             }
-            let p = s.pl_mut();
-            let i = p.offsets[m] + c;
-            if p.tracks.len() <= i {
-                p.tracks.resize(i + 1, String::new());
+            let playlist = state.editable_playlist();
+            let place = playlist.offsets[player] + cart;
+            if playlist.tracks.len() <= place {
+                playlist.tracks.resize(place + 1, String::new());
             }
-            p.tracks[i] = t;
-            while p.tracks.last().is_some_and(String::is_empty) {
-                p.tracks.pop();
+            playlist.tracks[place] = track;
+            while playlist.tracks.last().is_some_and(String::is_empty) {
+                playlist.tracks.pop();
             }
-            lay(&mut s);
+            lay(&mut state);
         }
-        if let Some(v) = d.get("add") {
-            let t = v.as_str().ok_or("add: a library path")?.to_string();
-            if !s.library.iter().any(|i| i.path == t) {
-                return Err(format!("{t} is not in the library"));
+        if let Some(value) = body.get("add") {
+            let track = value.as_str().ok_or("add: a library path")?.to_string();
+            if !state.library.iter().any(|item| item.path == track) {
+                return Err(format!("{track} is not in the library"));
             }
-            s.pl_mut().tracks.push(t);
-            lay(&mut s);
+            state.editable_playlist().tracks.push(track);
+            lay(&mut state);
         }
-        if let Some(v) = d.get("remove") {
-            let i = v.as_u64().ok_or("remove: a place in the playlist")? as usize;
-            if i >= s.pl().tracks.len() {
-                return Err(format!("the playlist has no track {}", i + 1));
+        if let Some(value) = body.get("remove") {
+            let place = value.as_u64().ok_or("remove: a place in the playlist")? as usize;
+            if place >= state.playlist().tracks.len() {
+                return Err(format!("the playlist has no track {}", place + 1));
             }
-            s.pl_mut().tracks.remove(i);
-            lay(&mut s);
+            state.editable_playlist().tracks.remove(place);
+            lay(&mut state);
         }
-        if let Some(v) = d.get("move") {
-            let a = v.as_array().filter(|a| a.len() == 2).ok_or("move: [place, -1 | 1]")?;
-            let i = a[0].as_u64().ok_or("move: place")? as usize;
-            let j = i as i64 + a[1].as_i64().ok_or("move: -1 | 1")?.signum();
-            let len = s.pl().tracks.len();
-            if i < len && j >= 0 && (j as usize) < len {
-                s.pl_mut().tracks.swap(i, j as usize);
-                lay(&mut s);
+        if let Some(value) = body.get("move") {
+            let pair = value.as_array().filter(|array| array.len() == 2).ok_or("move: [place, -1 | 1]")?;
+            let place = pair[0].as_u64().ok_or("move: place")? as usize;
+            let other_place = place as i64 + pair[1].as_i64().ok_or("move: -1 | 1")?.signum();
+            let track_count = state.playlist().tracks.len();
+            if place < track_count && other_place >= 0 && (other_place as usize) < track_count {
+                state.editable_playlist().tracks.swap(place, other_place as usize);
+                lay(&mut state);
             }
         }
-        if let Some(v) = d.get("select") {
-            let n = v.as_str().ok_or("select: a playlist")?;
-            if !s.playlists.contains_key(n) {
-                return Err(format!("no playlist {n}"));
+        if let Some(value) = body.get("select") {
+            let name = value.as_str().ok_or("select: a playlist")?;
+            if !state.playlists.contains_key(name) {
+                return Err(format!("no playlist {name}"));
             }
-            s.current = n.to_string();
-            s.carts.iter_mut().flatten().for_each(|c| c.playing = false);
-            lay(&mut s);
-            save(&mut s)?; // This keeps the pick. The edits of the playlists still wait for SAVE.
+            state.current = name.to_string();
+            state.carts.iter_mut().flatten().for_each(|cart| cart.playing = false);
+            lay(&mut state);
+            save(&mut state)?; // This keeps the pick. The edits of the playlists still wait for SAVE.
         }
-        if let Some(v) = d.get("save_as") {
-            let n = clean_name(v)?;
-            let p = s.pl().clone();
-            s.playlists.insert(n.clone(), p);
-            s.current = n;
-            save(&mut s)?;
+        if let Some(value) = body.get("save_as") {
+            let name = clean_name(value)?;
+            let playlist = state.playlist().clone();
+            state.playlists.insert(name.clone(), playlist);
+            state.current = name;
+            save(&mut state)?;
         }
-        if let Some(v) = d.get("delete") {
-            let n = v.as_str().ok_or("delete: a playlist")?.to_string();
-            if s.playlists.len() < 2 {
+        if let Some(value) = body.get("delete") {
+            let name = value.as_str().ok_or("delete: a playlist")?.to_string();
+            if state.playlists.len() < 2 {
                 return Err("the last playlist stays".into());
             }
-            if s.playlists.remove(&n).is_none() {
-                return Err(format!("no playlist {n}"));
+            if state.playlists.remove(&name).is_none() {
+                return Err(format!("no playlist {name}"));
             }
-            if s.current == n {
-                s.current = s.playlists.keys().next().cloned().unwrap_or_default();
-                s.carts.iter_mut().flatten().for_each(|c| c.playing = false);
-                lay(&mut s);
+            if state.current == name {
+                state.current = state.playlists.keys().next().cloned().unwrap_or_default();
+                state.carts.iter_mut().flatten().for_each(|cart| cart.playing = false);
+                lay(&mut state);
             }
-            save(&mut s)?;
+            save(&mut state)?;
         }
-        if d.get("save").and_then(Value::as_bool) == Some(true) {
-            save(&mut s)?;
+        if body.get("save").and_then(Value::as_bool) == Some(true) {
+            save(&mut state)?;
         }
-        if d.get("rescan").and_then(Value::as_bool) == Some(true) {
-            let dir = s.dir.clone();
-            drop(s);
-            let lib = scan(&dir); // Outside the lock, because it opens each file.
-            let mut s = state();
-            s.library = lib;
-            lay(&mut s);
+        if body.get("rescan").and_then(Value::as_bool) == Some(true) {
+            let directory = state.directory.clone();
+            drop(state);
+            let library = scan(&directory); // Outside the lock, because it opens each file.
+            let mut state = crate::state();
+            state.library = library;
+            lay(&mut state);
         }
     }
     Ok(status())
@@ -242,11 +242,11 @@ mod tests {
 
     #[test]
     fn devices_library_and_four_players() {
-        let d = devices_of(&State::empty(), false);
-        let ids: Vec<&str> = d.iter().map(|x| x.id.as_str()).collect();
+        let devices = devices_of(&State::empty(), false);
+        let ids: Vec<&str> = devices.iter().map(|device| device.id.as_str()).collect();
         assert_eq!(ids, ["library", "pl400-1", "pl400-2", "pl400-3", "pl400-4"]);
-        assert_eq!(d[0].kind, "library");
-        assert_eq!((d[4].kind.as_str(), d[4].writes.clone()), ("player", vec!["wbs-carts-pl400-4".to_string()]));
-        assert_eq!(d[1].extra["loaded"], 0);
+        assert_eq!(devices[0].kind, "library");
+        assert_eq!((devices[4].kind.as_str(), devices[4].writes.clone()), ("player", vec!["wbs-carts-pl400-4".to_string()]));
+        assert_eq!(devices[1].extra["loaded"], 0);
     }
 }

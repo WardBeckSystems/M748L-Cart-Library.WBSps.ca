@@ -1,5 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! Decodes a cart file into 48 kHz stereo (symphonia: WAV, AIFF, FLAC, MP3, AAC / M4A, ALAC, Ogg Vorbis), and reads
+//! Decodes a cart file into 48 kilohertz stereo (symphonia: WAV (Waveform Audio File Format), AIFF (Audio Interchange File Format),
+//! FLAC (Free Lossless Audio Codec), MP3 (MPEG-1 Audio Layer III), AAC (Advanced Audio Coding) / M4A (MPEG-4 Audio),
+//! ALAC (Apple Lossless Audio Codec), Ogg Vorbis), and reads
 //! its length without a decode (for the list of the library).
 //!
 //! Why a separate file: the codecs are one job, and only this file uses symphonia. Used by: store.rs, player.rs.
@@ -15,31 +17,31 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
 /// The file extensions that the library lists. Why: the scan skips other files.
-pub const EXTS: [&str; 10] = ["wav", "wave", "aif", "aiff", "flac", "mp3", "m4a", "aac", "ogg", "oga"];
+pub const EXTENSIONS: [&str; 10] = ["wav", "wave", "aif", "aiff", "flac", "mp3", "m4a", "aac", "ogg", "oga"];
 
 /// Opens a file and probes its container. Why: `seconds` and `decode` both need the format reader.
 fn open(path: &Path) -> Result<Box<dyn FormatReader>, String> {
-    let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mss = MediaSourceStream::new(Box::new(f), Default::default());
+    let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let media_source = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
-    if let Some(x) = path.extension().and_then(|x| x.to_str()) {
-        hint.with_extension(x);
+    if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+        hint.with_extension(extension);
     }
-    let p = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(p.format)
+    let probed = symphonia::default::get_probe()
+        .format(&hint, media_source, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(probed.format)
 }
 
 /// Gives the length in seconds from the container, or 0 when the container does not give it.
 ///
 /// Why: the library lists the length of each file without a full decode.
 pub fn seconds(path: &Path) -> f64 {
-    let Ok(fmt) = open(path) else { return 0.0 };
-    let Some(t) = fmt.default_track() else { return 0.0 };
-    let p = &t.codec_params;
-    match (p.n_frames, p.sample_rate) {
-        (Some(n), Some(sr)) if sr > 0 => n as f64 / sr as f64,
+    let Ok(format) = open(path) else { return 0.0 };
+    let Some(track) = format.default_track() else { return 0.0 };
+    let parameters = &track.codec_params;
+    match (parameters.n_frames, parameters.sample_rate) {
+        (Some(frames), Some(rate)) if rate > 0 => frames as f64 / rate as f64,
         _ => 0.0,
     }
 }
@@ -49,76 +51,76 @@ pub fn seconds(path: &Path) -> f64 {
 ///
 /// Why: a cart plays from memory, so that the write loop never waits for the disk.
 pub fn decode(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
-    let mut fmt = open(path)?;
-    let track = fmt.tracks().iter().find(|t| t.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio track")?;
+    let mut format = open(path)?;
+    let track = format.tracks().iter().find(|candidate| candidate.codec_params.codec != CODEC_TYPE_NULL).ok_or("no audio track")?;
     let id = track.id;
-    let mut dec = symphonia::default::get_codecs()
+    let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut src_rate = track.codec_params.sample_rate.unwrap_or(rate);
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut source_rate = track.codec_params.sample_rate.unwrap_or(rate);
     let mut out: Vec<f32> = Vec::new();
-    let mut buf: Option<SampleBuffer<f32>> = None;
+    let mut buffer: Option<SampleBuffer<f32>> = None;
     loop {
-        let pkt = match fmt.next_packet() {
-            Ok(p) => p,
-            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+        let packet = match format.next_packet() {
+            Ok(packet) => packet,
+            Err(Error::IoError(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
             Err(Error::ResetRequired) => break,
-            Err(e) => return Err(format!("{}: {e}", path.display())),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
         };
-        if pkt.track_id() != id {
+        if packet.track_id() != id {
             continue;
         }
-        let audio = match dec.decode(&pkt) {
-            Ok(a) => a,
+        let audio = match decoder.decode(&packet) {
+            Ok(decoded) => decoded,
             Err(Error::DecodeError(_)) => continue, // Skip a bad packet.
-            Err(e) => return Err(format!("{}: {e}", path.display())),
+            Err(error) => return Err(format!("{}: {error}", path.display())),
         };
-        let spec = *audio.spec();
-        src_rate = spec.rate;
-        let ch = spec.channels.count().max(1);
-        let b = buf.get_or_insert_with(|| SampleBuffer::new(audio.capacity() as u64, spec));
-        if b.capacity() < audio.capacity() * ch {
-            *b = SampleBuffer::new(audio.capacity() as u64, spec);
+        let specification = *audio.spec();
+        source_rate = specification.rate;
+        let channel_count = specification.channels.count().max(1);
+        let samples = buffer.get_or_insert_with(|| SampleBuffer::new(audio.capacity() as u64, specification));
+        if samples.capacity() < audio.capacity() * channel_count {
+            *samples = SampleBuffer::new(audio.capacity() as u64, specification);
         }
-        b.copy_interleaved_ref(audio);
-        for fr in b.samples().chunks(ch) {
-            let l = fr[0];
-            let r = if ch > 1 { fr[1] } else { l };
-            out.push(l);
-            out.push(r);
+        samples.copy_interleaved_ref(audio);
+        for frame in samples.samples().chunks(channel_count) {
+            let left = frame[0];
+            let right = if channel_count > 1 { frame[1] } else { left };
+            out.push(left);
+            out.push(right);
         }
     }
-    Ok(if src_rate == rate { out } else { resample(&out, src_rate, rate) })
+    Ok(if source_rate == rate { out } else { resample(&out, source_rate, rate) })
 }
 
 /// Changes the rate of interleaved stereo from `from` to `to`, with linear interpolation.
 ///
-/// Why: files at 44.1 kHz and other rates must play at 48 kHz.
-fn resample(x: &[f32], from: u32, to: u32) -> Vec<f32> {
-    let n = x.len() / 2;
-    if n == 0 {
+/// Why: files at 44.1 kilohertz and other rates must play at 48 kilohertz.
+fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
+    let frame_count = input.len() / 2;
+    if frame_count == 0 {
         return Vec::new();
     }
-    let m = (n as u64 * to as u64 / from.max(1) as u64) as usize;
+    let output_frames = (frame_count as u64 * to as u64 / from.max(1) as u64) as usize;
     let step = from as f64 / to as f64;
-    let mut y = Vec::with_capacity(m * 2);
-    for k in 0..m {
-        let t = k as f64 * step;
-        let i = (t as usize).min(n - 1);
-        let j = (i + 1).min(n - 1);
-        let f = (t - i as f64) as f32;
-        for c in 0..2 {
-            y.push(x[i * 2 + c] * (1.0 - f) + x[j * 2 + c] * f);
+    let mut output = Vec::with_capacity(output_frames * 2);
+    for output_frame in 0..output_frames {
+        let position = output_frame as f64 * step;
+        let before = (position as usize).min(frame_count - 1);
+        let after = (before + 1).min(frame_count - 1);
+        let fraction = (position - before as f64) as f32;
+        for side in 0..2 {
+            output.push(input[before * 2 + side] * (1.0 - fraction) + input[after * 2 + side] * fraction);
         }
     }
-    y
+    output
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn resamples_to_length() {
-        let x = vec![0.0f32; 44_100 * 2];
-        assert_eq!(super::resample(&x, 44_100, 48_000).len(), 48_000 * 2);
+        let input = vec![0.0f32; 44_100 * 2];
+        assert_eq!(super::resample(&input, 44_100, 48_000).len(), 48_000 * 2);
     }
 }
