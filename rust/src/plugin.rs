@@ -40,12 +40,16 @@ impl Plugin for CartsPlugin {
     }
 }
 
+/// The application, as it declares itself (wbs_plugin::shape). Why: the PL400 cart players make these flows.
+static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "CARTS", model: "PL400", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-carts-pl400-"] };
+
 /// Plugs the cart players into the host, and starts them 3 s later.
 ///
 /// Why: the Tap calls each plugin at the start. The players must wait until the MXL engine is up.
 pub fn plug() {
     wbs_plugin::register(&CartsPlugin);
     wbs_plugin::path::provide(hop);
+    wbs_plugin::shape::declare(&APP);
     wbs_plugin::params::declare(params());
     wbs_plugin::spawn_named("carts-start", || {
         std::thread::sleep(std::time::Duration::from_secs(3));
@@ -136,5 +140,12 @@ mod tests {
                 p.body(&serde_json::Value::Null).unwrap_or_else(|e| panic!("{e}"));
             }
         }
+    }
+
+    #[test]
+    fn the_app_declares_itself() {
+        wbs_plugin::shape::declare(&super::APP);
+        let a = wbs_plugin::shape::app_of("wbs-carts-pl400-8").unwrap();
+        assert_eq!((a.name, a.domain.name()), ("CARTS", "PLAYOUT"), "wbs-carts-pl400-8");
     }
 }
