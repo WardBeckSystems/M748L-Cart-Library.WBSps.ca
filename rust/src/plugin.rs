@@ -59,7 +59,23 @@ pub fn plug() {
 /// Why: the path view of the XTM explains where each flow comes from.
 fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
     let n: usize = flow.strip_prefix("wbs-carts-pl400-")?.parse().ok()?;
-    Some(wbs_plugin::path::Hop::new().origin(format!("cart: PL400 {n}")).step(format!("PL400 #{n} cart player: its four carts summed, files off the cart library, stereo 48 kHz")))
+    (1..=crate::MODS).contains(&n).then(|| hop_of(&crate::state(), n - 1))
+}
+
+/// Gives the hop of PL400 `m` (0-based) from state `s`: the carts it holds now are in its step, so the path (and the
+/// SDP that prints it) changes when a cart is loaded or emptied.
+///
+/// Why: `hop` and the test (host/tests/sdp_paths.rs, the SDP contract) use it.
+fn hop_of(s: &crate::State, m: usize) -> wbs_plugin::path::Hop {
+    let n = m + 1;
+    let carts: Vec<String> = (0..crate::CARTS)
+        .filter(|&c| !s.carts[m][c].track.is_empty())
+        .map(|c| format!("CART {} {}", c + 1, s.carts[m][c].track))
+        .collect();
+    let held = if carts.is_empty() { "no cart loaded".to_string() } else { carts.join(", ") };
+    wbs_plugin::path::Hop::new()
+        .origin(format!("cart: PL400 {n}"))
+        .step(format!("PL400 #{n} cart player: its four carts summed ({held}), files off the cart library, stereo 48 kHz"))
 }
 
 /// Gives the parameters of the CARTS rack for the registry (wbs_plugin::params): for each PL400, its screw and its four
@@ -88,6 +104,27 @@ pub fn params() -> Vec<wbs_plugin::params::Param> {
 
 #[cfg(test)]
 mod tests {
+    /// The path of a PL400 flow follows the carts on it: a cart loaded shows in it, a cart emptied leaves it.
+    #[test]
+    fn the_path_follows_what_is_added_and_taken() {
+        let words = |s: &crate::State| super::hop_of(s, 1).steps.join(" | ");
+        let mut s = crate::State::empty();
+        let empty = words(&s);
+        assert!(empty.contains("no cart loaded"), "{empty}");
+        // CART 2 of PL400 #2 (the playlist place 5 + 1) takes a file
+        s.pl_mut().tracks = vec![String::new(); 5];
+        s.pl_mut().tracks.push("Jingles/top.wav".into());
+        crate::player::lay(&mut s);
+        let loaded = words(&s);
+        assert_ne!(loaded, empty);
+        assert!(loaded.contains("CART 2 Jingles/top.wav"), "{loaded}");
+        // … and gives it up
+        s.pl_mut().tracks.truncate(5);
+        crate::player::lay(&mut s);
+        assert_eq!(words(&s), empty);
+        assert!(super::hop("wbs-carts-pl400-2").is_some() && super::hop("wbs-carts-pl400-9").is_none());
+    }
+
     #[test]
     fn every_parameter_reads_a_value_and_its_body_parses() {
         let st = crate::status();
