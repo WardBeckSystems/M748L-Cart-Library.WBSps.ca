@@ -27,6 +27,8 @@ impl Plugin for CartsPlugin {
     fn get(&self, path: &str, _query: &str) -> Option<RouteResult> {
         match path {
             "/api/carts" => Some(Ok(json_reply(&crate::status()))),
+            "/api/crowd" => Some(Ok(json_reply(&crate::crowd::status()))),
+            "/api/laff" => Some(Ok(json_reply(&crate::laff::status()))),
             _ => None,
         }
     }
@@ -35,6 +37,8 @@ impl Plugin for CartsPlugin {
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
             "/api/carts" => Some(loads_obj(body).and_then(|body| crate::post(&body)).map(|reply| json_reply(&reply))),
+            "/api/crowd" => Some(loads_obj(body).and_then(|body| crate::crowd::post(&body)).map(|reply| json_reply(&reply))),
+            "/api/laff" => Some(loads_obj(body).and_then(|body| crate::laff::post(&body)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
@@ -42,6 +46,12 @@ impl Plugin for CartsPlugin {
 
 /// The application, as it declares itself (`wbs_plugin::shape`). Why: the PL400 cart players make these flows.
 static APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "CARTS", model: "PL400", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-carts-pl400-"] };
+
+/// The AUDIENCE rack, as it declares itself.
+static CROWD_APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "AUDIENCE", model: "AU100", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-crowd-"] };
+
+/// The LAFF BOX, as it declares itself.
+static LAFF_APP: wbs_plugin::shape::App = wbs_plugin::shape::App { name: "LAFF BOX", model: "LB100", domain: wbs_plugin::shape::Domain::Playout, flows: &["wbs-laff"] };
 
 /// Plugs the cart players into the host, and starts them 3 seconds later.
 ///
@@ -51,6 +61,12 @@ pub fn plug() {
     wbs_plugin::register(&CartsPlugin);
     wbs_plugin::path::provide(hop);
     wbs_plugin::shape::declare(&APP);
+    wbs_plugin::path::provide(crate::crowd::hop);
+    wbs_plugin::shape::declare(&CROWD_APP);
+    crate::crowd::start();
+    wbs_plugin::path::provide(crate::laff::hop);
+    wbs_plugin::shape::declare(&LAFF_APP);
+    crate::laff::start();
     wbs_plugin::params::declare(parameters());
     wbs_plugin::spawn_named("carts-start", || {
         std::thread::sleep(std::time::Duration::from_secs(3));

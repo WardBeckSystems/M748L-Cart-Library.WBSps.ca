@@ -31,7 +31,9 @@
 //! carts and writes the flows. api.rs answers /api/carts and lists the devices. plugin.rs plugs it all into the Tap.
 
 mod api;
+mod crowd;
 mod decode;
+mod laff;
 mod player;
 mod plugin;
 mod store;
