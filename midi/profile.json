@@ -1,0 +1,63 @@
+{
+  "midi_ci_version": 2,
+  "status": "draft",
+  "profile_messages": {
+    "20": "Profile Inquiry",
+    "21": "Reply to Profile Inquiry",
+    "22": "Set Profile On",
+    "23": "Set Profile Off",
+    "24": "Profile Enabled Report",
+    "25": "Profile Disabled Report"
+  },
+  "models": [
+    "M748L"
+  ],
+  "names": [
+    "Cart Library"
+  ],
+  "devices": [
+    {
+      "plugin": "carts",
+      "bucket": "PLAYOUT",
+      "bucket_identifier": 15,
+      "profile_identifier": [
+        "7D",
+        "00",
+        "00",
+        "0F",
+        "01"
+      ],
+      "resources": [
+        "ResourceList",
+        "DeviceInfo",
+        "State"
+      ],
+      "parameters": [
+        {
+          "path": "carts/N/N/loop",
+          "kind": "bool"
+        },
+        {
+          "path": "carts/N/N/loop/toggle",
+          "kind": "action"
+        },
+        {
+          "path": "carts/N/N/play",
+          "kind": "action"
+        },
+        {
+          "path": "carts/N/N/playing",
+          "kind": "bool"
+        },
+        {
+          "path": "carts/N/N/track",
+          "kind": "text"
+        },
+        {
+          "path": "carts/N/screw",
+          "kind": "action"
+        }
+      ]
+    }
+  ]
+}
