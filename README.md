@@ -108,7 +108,9 @@ POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": 
                  {"add": path}  {"remove": i}  {"move": [i, -1 | 1]}
 ```
 
-`m` is the PL400 (0 … 7), `c` is the cart (0 … 3). Each POST answers with the new state.
+`m` is the PL400 (0 … 3), `c` is the cart (0 … 3). Each POST answers with the new state.
+
+There are four PL400 players. The captured examples and tables above that show eight players are older.
 
 The registry parameters (IS-07, IS-12, the API card, LOGIC): `carts/<n>/screw`, and for each cart
 `carts/<n>/<c>/playing`, `play`, `loop`, `loop/toggle` and `track`.
@@ -139,14 +141,14 @@ Crate [`wbs-carts`](https://github.com/WardBeckSystems/M748L-Cart-Library.WBSps.
 |---|---|
 | `fn status() -> Value` | Gives the state for GET /api/carts. |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the devices of the bucket (GET /api/plugins): the library, then PL400 1 … 8. |
-| `fn post(d: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/carts: each key of the body that it knows, in a fixed order. |
+| `fn post(body: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/carts: each key of the body that it knows, in a fixed order. |
 | `fn start()` | Loads the carts and starts the write loop of the four PL400 flows. |
-| `fn plug()` | Plugs the cart players into the host, and starts them 3 s later. |
-| `fn library_dir() -> PathBuf` | Gives the library folder: WBS_CARTS_DIR, else ~/Music/Carts. |
-| `const SAMPLE_RATE: u32 = 48_000` | The sample rate of the PL400 flows, Hz. |
-| `const MODS: usize = 8` | The number of PL400s in the bucket. |
+| `fn plug()` | Plugs the cart players into the host, and starts them 3 seconds later. |
+| `fn library_directory() -> PathBuf` | Gives the library folder: WBS_CARTS_DIR, else ~/Music/Carts. |
+| `const SAMPLE_RATE: u32 = 48_000` | The sample rate of the PL400 flows, hertz. |
+| `const PLAYERS: usize = 4` | The number of PL400s in the bucket: four, beside the two PL800s of CARTS bucket 1. |
 | `const CARTS: usize = 4` | The number of carts on each PL400. |
-| `fn flow_id(m: usize) -> String` | Gives the MXL flow id of PL400 `m` (0-based): `wbs-carts-pl400-<m + 1>`. |
+| `fn flow_id(player: usize) -> String` | Gives the MXL flow id of PL400 `player` (0-based): `wbs-carts-pl400-<player + 1>`. |
 
 Crate [`wbs-carts`](https://github.com/WardBeckSystems/M748L-Cart-Library.WBSps.ca/tree/main/rust/src)
 
@@ -155,7 +157,7 @@ Crate [`wbs-carts`](https://github.com/WardBeckSystems/M748L-Cart-Library.WBSps.
 | `fn status() -> Value` | Gives the state for GET /api/carts. |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the devices of the bucket (GET /api/plugins): the library, then PL400 1 … 8. |
 | `fn post(d: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/carts: each key of the body that it knows, in a fixed order. |
-| `fn start()` | Loads the carts and starts the write loop of the four PL400 flows. |
+| `fn start()` | Loads the carts and starts the write loop of the eight PL400 flows. |
 | `fn plug()` | Plugs the cart players into the host, and starts them 3 s later. |
 | `fn library_dir() -> PathBuf` | Gives the library folder: WBS_CARTS_DIR, else ~/Music/Carts. |
 | `const SAMPLE_RATE: u32 = 48_000` | The sample rate of the PL400 flows, Hz. |
@@ -169,7 +171,7 @@ Crate [`wbs-carts`](https://github.com/WardBeckSystems/M748L-Cart-Library.WBSps.
 |---|---|---|
 | `libraryHtml()` | [web/LIBRARY.ts](web/LIBRARY.ts) | Draws the whole LIBRARY module. |
 | `paintLibrary(root)` | [web/LIBRARY.ts](web/LIBRARY.ts) | Updates the playlist name on its screen: green while a cart plays, red when no cart plays. |
-| `libraryClick(e, redraw)` | [web/LIBRARY.ts](web/LIBRARY.ts) | Handles a click in the LIBRARY. |
+| `libraryClick(clickEvent, redraw)` | [web/LIBRARY.ts](web/LIBRARY.ts) | Handles a click in the LIBRARY. |
 
 `data-*` handles (the code looks for them): `data-cl-add`, `data-cl-delete`, `data-cl-lib`, `data-cl-move`, `data-cl-page`, `data-cl-pl-scr`, `data-cl-remove`, `data-cl-rescan`, `data-cl-save`, `data-cl-save-as`, `data-cl-step`, `data-cl-track`, `data-dm`.
 
@@ -194,7 +196,7 @@ The example [rust/examples/use_it.rs](rust/examples/use_it.rs):
 use serde_json::json;
 
 fn main() -> Result<(), String> {
-    println!("library: {}", wbs_carts::library_dir().display());
+    println!("library: {}", wbs_carts::library_directory().display());
     let state = wbs_carts::status();
     let Some(path) = state.pointer("/library/0/path") else { return Err("no audio file in the library".into()) };
     let change = json!({"assign": [0, 0], "track": path}); // the same body as POST /api/carts
@@ -261,6 +263,32 @@ node tools/module-test.mjs Cart-Library.WBSps.ca
 - The playlists are in `carts.json`, next to the log of the Tap. A playlist pick, SAVE, SAVE AS and DELETE write it.
 - Each PL400 is one stereo 48 kHz MXL flow, `wbs-carts-pl400-<n>`: its four carts added together.
 
+## The AUDIENCE and LAFF BOX engines
+
+This crate also plays two more racks. Their faces are in the XTM (`src/views/audience-view.ts`,
+`src/views/laff-box-view.ts`). The sounds are your own files. A `.sweet.wbs.json` file says which file each key plays.
+
+**AUDIENCE**: nine players, each a stereo 48 kHz flow `wbs-crowd-<n>`. Five play loops, two play laughs and two play
+hoots. The folder is `~/Music/Audience` (or `WBS_AUDIENCE_DIR`), with one folder for each audience.
+
+```
+GET  /api/crowd  {directory, audiences, audience, size, library: [{path, name, seconds}],
+                  modules: [{flow, kind, slots: [{track, name, seconds, position_seconds, playing, ready, error}]}], error}
+POST /api/crowd  one of: {"audience": name}  {"size": "small" | "medium" | "large" | "arena"}
+                 {"play": [module, slot]}  {"assign": [module, slot], "track": path}  {"rescan": true}
+```
+
+**LAFF BOX**: 32 keys, one stereo 48 kHz flow `wbs-laff`. The folder is `~/Music/Laff Box` (or `WBS_LAFF_DIR`).
+
+```
+GET  /api/laff   {directory, speed_percent, clutch, library: [{path, name}],
+                  keys: [{track, name, playing, ready, error}], flow, error}
+POST /api/laff   one of: {"press": key}  {"release": key}  {"speed": 50 … 200}  {"clutch": true | false}
+                 {"assign": key, "track": path}  {"rescan": true}
+```
+
+`module`, `slot` and `key` start at 0.
+
 ## Files
 
 | File | Job |
@@ -271,6 +299,8 @@ node tools/module-test.mjs Cart-Library.WBSps.ca
 | `rust/src/store.rs` | The disk: the library folder and its scan, carts.json (load and save) |
 | `rust/src/player.rs` | The audio: loads the tracks into the carts (decode threads, cache) and writes the four PL400 flows |
 | `rust/src/api.rs` | GET and POST /api/carts, and the devices list |
+| `rust/src/crowd.rs` | The AUDIENCE rack (`/api/crowd`) |
+| `rust/src/laff.rs` | The LAFF BOX (`/api/laff`) |
 | `rust/src/decode.rs` | Decodes a file to 48 kHz stereo, and reads its length |
 | `rust/src/plugin.rs` | Plugs the rack into the Tap: routes, devices, signal path, parameters |
 | `rust/examples/use_it.rs` | A small program that uses the crate |
@@ -284,6 +314,19 @@ The face uses the client of `/api/carts` (PL400.WBSps.ca `web/carts.ts`) through
 The repo has two clones: the XTM mounts it as `Cart-Library.WBSps.ca/` (for `web/`), and the
 [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) mounts it as
 `modules/Cart-Library.WBSps.ca/` and builds `rust/` in its workspace (the `plugin/` contract of the Tap).
+
+## Install and deploy
+
+1. Install the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap). On Linux, run `bash install.sh` from its download (see its README for the other systems).
+2. The players are built into the Tap. Put your cart files in `~/Music/Carts` on that computer.
+3. The face is part of the XTM (Ward-Beck XTM console) build. There is no separate install for it.
+4. To deploy a change, push this repository. Then move the submodule pointer in the XTM and the dependency in the Audio Tap, and build them again.
+
+## MIDI (Musical Instrument Digital Interface) 2.0 profile
+
+See [midi/README.md](midi/README.md) and [midi/profile.json](midi/profile.json). It lists the `carts/…` parameters. The AUDIENCE and LAFF BOX engines publish no parameters.
+The profile is a draft under the development manufacturer identifier 7D. It is not registered with the MIDI Association.
+The XTM tool `tools/midi2_profiles.py` writes these files. Do not edit them by hand.
 
 ## Licence
 
