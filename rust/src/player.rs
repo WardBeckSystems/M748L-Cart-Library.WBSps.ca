@@ -99,6 +99,35 @@ fn now_sample() -> u64 {
     (current_tai_ns() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64
 }
 
+/// Adds one playing cart into one stereo block, and moves its play position. At the end of the track, a looping cart
+/// starts again; a cart that does not loop stops.
+///
+/// Why: the track length and the block length are different numbers, so each one has its own name.
+fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2]) {
+    if !cart.playing {
+        return;
+    }
+    let Some(pcm) = cart.pcm.clone() else { return };
+    let track_frames = pcm.len() / 2;
+    if track_frames == 0 {
+        cart.playing = false;
+        return;
+    }
+    let [left, right] = output;
+    for (left_sample, right_sample) in left.iter_mut().zip(right.iter_mut()) {
+        if cart.position >= track_frames {
+            cart.position = 0;
+            if !looping {
+                cart.playing = false;
+                break;
+            }
+        }
+        *left_sample += pcm[cart.position * 2] as f64;
+        *right_sample += pcm[cart.position * 2 + 1] as f64;
+        cart.position += 1;
+    }
+}
+
 /// Opens the four PL400 flows and writes them forever: each pass adds the playing carts of each PL400 into one
 /// stereo block, then writes it at the TAI position.
 ///
@@ -135,31 +164,7 @@ fn write_loop() {
             let loops = state.playlist().loops;
             for (player, out) in outputs.iter_mut().enumerate() {
                 for cart in 0..CARTS {
-                    let looping = loops[player][cart];
-                    let cart = &mut state.carts[player][cart];
-                    if !cart.playing {
-                        continue;
-                    }
-                    let Some(pcm) = cart.pcm.clone() else { continue };
-                    let frames = pcm.len() / 2;
-                    if frames == 0 {
-                        cart.playing = false;
-                        continue;
-                    }
-                    for frame in 0..frames {
-                        if cart.position >= frames {
-                            if looping {
-                                cart.position = 0;
-                            } else {
-                                cart.playing = false;
-                                cart.position = 0;
-                                break;
-                            }
-                        }
-                        out[0][frame] += pcm[cart.position * 2] as f64;
-                        out[1][frame] += pcm[cart.position * 2 + 1] as f64;
-                        cart.position += 1;
-                    }
+                    mix_cart(&mut state.carts[player][cart], loops[player][cart], out);
                 }
             }
         }
@@ -172,5 +177,46 @@ fn write_loop() {
             sound = Instant::now();
         }
         std::thread::sleep(if sound.elapsed() >= Duration::from_secs(4) { Duration::from_millis(20) } else { Duration::from_millis(5) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A playing cart with a track of the given number of frames. The left sample is the frame number plus one.
+    fn playing_cart(track_frames: usize) -> Cart {
+        let pcm = (0..track_frames).flat_map(|frame| [frame as f32 + 1.0, -(frame as f32 + 1.0)]).collect();
+        Cart { pcm: Some(Arc::new(pcm)), playing: true, ..Default::default() }
+    }
+
+    fn silent_block(block_frames: usize) -> [Vec<f64>; 2] {
+        [vec![0.0; block_frames], vec![0.0; block_frames]]
+    }
+
+    #[test]
+    fn a_track_longer_than_the_block_fills_the_block_and_plays_on() {
+        let mut cart = playing_cart(10);
+        let mut output = silent_block(4);
+        mix_cart(&mut cart, false, &mut output);
+        assert_eq!(output, [vec![1.0, 2.0, 3.0, 4.0], vec![-1.0, -2.0, -3.0, -4.0]]);
+        assert!(cart.playing);
+        assert_eq!(cart.position, 4);
+    }
+
+    #[test]
+    fn a_track_shorter_than_the_block_stops_or_loops() {
+        let mut cart = playing_cart(2);
+        let mut output = silent_block(5);
+        mix_cart(&mut cart, false, &mut output);
+        assert_eq!(output[0], [1.0, 2.0, 0.0, 0.0, 0.0]);
+        assert!(!cart.playing);
+        assert_eq!(cart.position, 0);
+
+        let mut cart = playing_cart(2);
+        let mut output = silent_block(5);
+        mix_cart(&mut cart, true, &mut output);
+        assert_eq!(output[0], [1.0, 2.0, 1.0, 2.0, 1.0]);
+        assert!(cart.playing);
     }
 }
