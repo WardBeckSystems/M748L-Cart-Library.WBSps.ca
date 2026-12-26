@@ -25,3 +25,5 @@ Profile `7D 00 00 0F 01`. Resources: ResourceList, DeviceInfo, State.
 | `carts/N/N/playing` | bool |
 | `carts/N/N/track` | text |
 | `carts/N/screw` | action |
+| `carts/match` | bool |
+| `carts/match/toggle` | action |
