@@ -4,7 +4,7 @@
 //! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API (Application Programming Interface) and the disk.
 //! Used by: lib.rs (`start`), api.rs (`lay`, `STARTED`).
 
-use crate::{decode, flow_id, state, Cart, Decoded, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
+use crate::{decode, flow_id, state, Cart, Decoded, Pcm, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -45,6 +45,7 @@ pub(crate) fn lay(state: &mut State) {
             }
             if !track.is_empty() {
                 if cart.audio.is_none() {
+                    cart.error.clear();
                     cart.audio = cache().get(&track).cloned();
                 }
                 want.push(track);
@@ -60,8 +61,13 @@ pub(crate) fn lay(state: &mut State) {
         std::thread::Builder::new()
             .name("carts-decode".into())
             .spawn(move || {
+                // a file of the user comes first; a sample track comes from memory and is kept as 16-bit integers
                 // measured here, once for each file, outside the state lock
-                let decoded = decode::decode(&full, SAMPLE_RATE).map(Decoded::measured);
+                let decoded = if !full.is_file() && wbs_samples::is_sample(&track) {
+                    wbs_samples::fetch(&track).and_then(|file| decode::decode_bytes(file, &full, SAMPLE_RATE)).map(|samples| Decoded::measured(samples).compacted())
+                } else {
+                    decode::decode(&full, SAMPLE_RATE).map(Decoded::measured)
+                };
                 decoding().remove(&track);
                 let mut state = crate::state();
                 match decoded {
@@ -111,7 +117,7 @@ fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2]) {
     let Some(audio) = cart.audio.clone() else { return };
     let gain = if cart.matched { 10f64.powf(audio.match_gain_decibels / 20.0) } else { 1.0 };
     let pcm = &audio.samples;
-    let track_frames = pcm.len() / 2;
+    let track_frames = pcm.frames();
     if track_frames == 0 {
         cart.playing = false;
         return;
@@ -125,8 +131,8 @@ fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2]) {
                 break;
             }
         }
-        *left_sample += pcm[cart.position * 2] as f64 * gain;
-        *right_sample += pcm[cart.position * 2 + 1] as f64 * gain;
+        *left_sample += pcm.at(cart.position * 2) * gain;
+        *right_sample += pcm.at(cart.position * 2 + 1) * gain;
         cart.position += 1;
     }
 }
@@ -190,7 +196,7 @@ mod tests {
     /// A playing cart with a track of the given number of frames. The left sample is the frame number plus one.
     fn playing_cart(track_frames: usize) -> Cart {
         let pcm = (0..track_frames).flat_map(|frame| [frame as f32 + 1.0, -(frame as f32 + 1.0)]).collect();
-        Cart { audio: Some(Arc::new(Decoded { samples: pcm, loudness: None, match_gain_decibels: -20.0 })), playing: true, ..Default::default() }
+        Cart { audio: Some(Arc::new(Decoded { samples: Pcm::Float(pcm), loudness: None, match_gain_decibels: -20.0 })), playing: true, ..Default::default() }
     }
 
     fn silent_block(block_frames: usize) -> [Vec<f64>; 2] {

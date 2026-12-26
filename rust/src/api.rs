@@ -15,16 +15,25 @@ use std::sync::atomic::Ordering;
 ///
 /// Why: the LIBRARY and PL400 faces of the XTM (Ward-Beck XTM console) draw from this answer, and each POST answers with it.
 pub fn status() -> Value {
-    let state = state();
+    let samples = wbs_samples::tracks();
+    let mut state = state();
+    if !state.stocked && !samples.is_empty() {
+        stock(&mut state, &samples);
+        lay(&mut state);
+    }
     let playlist = state.playlist();
-    let name_of = |path: &str| state.library.iter().find(|item| item.path == path).map(|item| item.name.clone()).unwrap_or_else(|| Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+    let name_of = |path: &str| state.library.iter().find(|item| item.path == path).map(|item| item.name.clone()).or_else(|| samples.iter().find(|track| track.path == path).map(|track| track.name.clone())).unwrap_or_else(|| Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+    // the files of the user, then the sample tracks that no file of the user takes the place of
+    let library: Vec<Value> = state.library.iter().map(|item| json!({"path": item.path, "name": item.name, "secs": item.seconds}))
+        .chain(samples.iter().filter(|track| !state.library.iter().any(|item| item.path == track.path)).map(|track| json!({"path": track.path, "name": track.name, "secs": 0.0})))
+        .collect();
     let seconds_of = |path: &str| state.library.iter().find(|item| item.path == path).map(|item| item.seconds).unwrap_or(0.0);
     let modules: Vec<Value> = (0..PLAYERS)
         .map(|player| {
             let carts: Vec<Value> = (0..CARTS)
                 .map(|cart| {
                     let cart_state = &state.carts[player][cart];
-                    let seconds = cart_state.audio.as_ref().map(|audio| audio.samples.len() as f64 / 2.0 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
+                    let seconds = cart_state.audio.as_ref().map(|audio| audio.samples.frames() as f64 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
                     json!({
                         "track": cart_state.track, "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
                         "secs": seconds, "pos_s": cart_state.position as f64 / SAMPLES_PER_SECOND as f64, "playing": cart_state.playing, "loop": playlist.loops[player][cart],
@@ -39,7 +48,8 @@ pub fn status() -> Value {
     json!({
         "running": STARTED.load(Ordering::Acquire),
         "dir": state.directory.to_string_lossy(),
-        "library": state.library.iter().map(|item| json!({"path": item.path, "name": item.name, "secs": item.seconds})).collect::<Vec<_>>(),
+        "library": library,
+        "samples": wbs_samples::status(),
         "playlists": state.playlists.keys().collect::<Vec<_>>(),
         "current": state.current,
         "dirty": state.dirty,
@@ -92,6 +102,31 @@ fn devices_of(state: &State, running: bool) -> Vec<wbs_plugin::Device> {
     devices
 }
 
+/// Puts the sample tracks in the current playlist, one time: each empty place takes the next track that the playlist
+/// does not hold, the rest go at the end, and every cart gets one (the list starts again when it is shorter). A place
+/// that holds a track of the user stays. The change is not saved: SAVE keeps it.
+fn stock(state: &mut State, samples: &[wbs_samples::Track]) {
+    state.stocked = true;
+    let Some(playlist) = state.playlists.get_mut(&state.current) else { return };
+    let mut waiting: std::collections::VecDeque<String> = samples.iter().map(|sample| sample.path.clone()).filter(|path| !playlist.tracks.contains(path)).collect();
+    let mut again = samples.iter().map(|sample| sample.path.clone()).cycle();
+    let places = playlist.tracks.len().max(PLAYERS * CARTS);
+    for place in 0..places {
+        if place >= playlist.tracks.len() {
+            playlist.tracks.push(String::new());
+        }
+        if playlist.tracks[place].is_empty() {
+            playlist.tracks[place] = waiting.pop_front().or_else(|| again.next()).unwrap_or_default();
+        }
+    }
+    playlist.tracks.extend(waiting);
+}
+
+/// Tells if `track` is a file of the library or a sample track.
+fn in_library(state: &State, track: &str) -> bool {
+    state.library.iter().any(|item| item.path == track) || wbs_samples::tracks().iter().any(|sample| sample.path == track)
+}
+
 /// Reads a `[module, cart]` pair and checks its range. Why: play, loop and assign name a cart this way.
 fn player_and_cart(value: &Value) -> Result<(usize, usize), String> {
     let pair = value.as_array().filter(|array| array.len() == 2).ok_or("[module, cart]")?;
@@ -118,6 +153,14 @@ fn clean_name(value: &Value) -> Result<String, String> {
 /// Why: each key and pick on the LIBRARY and PL400 faces comes here. A playlist pick, SAVE AS and DELETE save at once;
 /// other edits wait for SAVE.
 pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
+    // the page shows the CARTS rack, or RESCAN: fetch the sample tracks, and try again the carts that did not get theirs
+    if body.get("samples").or_else(|| body.get("rescan")).and_then(Value::as_bool) == Some(true) {
+        wbs_samples::request();
+        let mut state = state();
+        if state.carts.iter().flatten().any(|cart| !cart.error.is_empty() && wbs_samples::is_sample(&cart.track)) {
+            lay(&mut state);
+        }
+    }
     {
         let mut state = state();
         // first, so that one body can set MATCH and start a cart
@@ -161,7 +204,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
         if let Some(value) = body.get("assign") {
             let (player, cart) = player_and_cart(value)?;
             let track = body.get("track").and_then(Value::as_str).ok_or("track: a library path (\"\" empties the cart)")?.to_string();
-            if !track.is_empty() && !state.library.iter().any(|item| item.path == track) {
+            if !track.is_empty() && !in_library(&state, &track) {
                 return Err(format!("{track} is not in the library"));
             }
             let playlist = state.editable_playlist();
@@ -177,7 +220,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
         }
         if let Some(value) = body.get("add") {
             let track = value.as_str().ok_or("add: a library path")?.to_string();
-            if !state.library.iter().any(|item| item.path == track) {
+            if !in_library(&state, &track) {
                 return Err(format!("{track} is not in the library"));
             }
             state.editable_playlist().tracks.push(track);
@@ -258,6 +301,19 @@ mod tests {
         assert_eq!(ask(json!(true)).unwrap()["match"], true);
         assert_eq!(ask(json!("toggle")).unwrap()["match"], false);
         assert!(ask(json!("yes")).is_err());
+    }
+
+    #[test]
+    fn stock_fills_the_empty_places_and_keeps_the_tracks_of_the_user() {
+        let list: String = (1..=18).map(|number| format!(r#"{{"title":"{number}","file":"tracks/{number}.mp3"}}"#)).collect::<Vec<_>>().join(",");
+        let samples = wbs_samples::read_list(&format!(r#"{{"tracks":[{list}]}}"#)).unwrap();
+        let mut state = State::empty();
+        state.editable_playlist().tracks = vec!["mine.wav".into(), String::new()];
+        stock(&mut state, &samples);
+        let tracks = &state.playlist().tracks;
+        assert_eq!((tracks[0].as_str(), tracks[1].as_str(), tracks[2].as_str()), ("mine.wav", "SHLOCK/1.mp3", "SHLOCK/2.mp3"));
+        assert_eq!(tracks.len(), 19);
+        assert!(samples.iter().all(|sample| tracks.contains(&sample.path)) && tracks.iter().all(|track| !track.is_empty()));
     }
 
     #[test]

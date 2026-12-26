@@ -85,7 +85,8 @@ pub(crate) fn load() -> State {
     }
     let current = saved.get("current").and_then(Value::as_str).filter(|current| playlists.contains_key(*current)).map(String::from).unwrap_or_else(|| playlists.keys().next().cloned().unwrap_or_default());
     let match_loudness = saved.get("match").and_then(Value::as_bool).unwrap_or(false);
-    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, error: String::new() }
+    let stocked = saved.get("stocked").and_then(Value::as_bool).unwrap_or(false);
+    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, error: String::new(), stocked }
 }
 
 /// Writes the current playlist name, all the playlists and MATCH to carts.json, and clears `dirty`.
@@ -101,7 +102,7 @@ pub(crate) fn save(state: &mut State) -> Result<(), String> {
     if let Some(folder) = path.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    std::fs::write(&path, json!({"current": state.current, "playlists": playlists, "match": state.match_loudness}).to_string()).map_err(|error| format!("{}: {error}", path.display()))?;
+    std::fs::write(&path, json!({"current": state.current, "playlists": playlists, "match": state.match_loudness, "stocked": state.stocked}).to_string()).map_err(|error| format!("{}: {error}", path.display()))?;
     state.dirty = false;
     wbs_log::info("carts", &format!("playlists saved ({})", path.display()));
     Ok(())
@@ -114,6 +115,6 @@ impl State {
     pub(crate) fn empty() -> State {
         let mut playlists = BTreeMap::new();
         playlists.insert("CARTS 1".to_string(), Playlist::laid(Vec::new()));
-        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, error: String::new() }
+        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, error: String::new(), stocked: false }
     }
 }

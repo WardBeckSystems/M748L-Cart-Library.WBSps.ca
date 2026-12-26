@@ -96,8 +96,8 @@ impl Playlist {
 
 /// One decoded file: its audio, its integrated loudness and the gain that matches it (loudness.rs).
 struct Decoded {
-    /// The decoded audio, interleaved stereo f32 at SAMPLE_RATE.
-    samples: Vec<f32>,
+    /// The decoded audio, interleaved stereo at SAMPLE_RATE.
+    samples: Pcm,
     /// The integrated loudness, LUFS (Loudness Units relative to Full Scale); None for a very short or silent file.
     loudness: Option<f64>,
     /// The gain to the target loudness, decibels.
@@ -109,7 +109,14 @@ impl Decoded {
     fn measured(samples: Vec<f32>) -> Decoded {
         let loudness = loudness::integrated_loudness(&samples, SAMPLE_RATE);
         let match_gain_decibels = loudness::match_gain_decibels(&samples, loudness);
-        Decoded { samples, loudness, match_gain_decibels }
+        Decoded { samples: Pcm::Float(samples), loudness, match_gain_decibels }
+    }
+    /// Gives the same file with its audio as 16-bit integers. Why: the sample tracks then take half the memory.
+    fn compacted(mut self) -> Decoded {
+        if let Pcm::Float(samples) = &self.samples {
+            self.samples = Pcm::short(samples);
+        }
+        self
     }
 }
 
@@ -127,6 +134,34 @@ struct Cart {
     position: usize,
     playing: bool,
     error: String,
+}
+
+/// Decoded audio. A file of the user keeps 32-bit floating point. A sample track (MP3 (MPEG-1 Audio Layer III), a
+/// 16-bit source) keeps 16-bit integers: half the memory, with the carts full of sample tracks by default.
+enum Pcm {
+    Float(Vec<f32>),
+    Short(Vec<i16>),
+}
+
+impl Pcm {
+    /// Keeps `samples` as 16-bit integers.
+    fn short(samples: &[f32]) -> Pcm {
+        Pcm::Short(samples.iter().map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16).collect())
+    }
+    /// Gives the number of stereo frames.
+    fn frames(&self) -> usize {
+        match self {
+            Pcm::Float(samples) => samples.len() / 2,
+            Pcm::Short(samples) => samples.len() / 2,
+        }
+    }
+    /// Gives the sample at `index` of the interleaved audio.
+    fn at(&self, index: usize) -> f64 {
+        match self {
+            Pcm::Float(samples) => samples[index] as f64,
+            Pcm::Short(samples) => samples[index] as f64 / 32767.0,
+        }
+    }
 }
 
 /// One file of the library: its path (relative to the library folder), its name and its length in seconds.
@@ -150,6 +185,8 @@ struct State {
     /// MATCH: each cart starts at the target loudness (loudness.rs). SAVE keeps it.
     match_loudness: bool,
     error: String,
+    /// True when the sample tracks were put in the empty places one time (`stock`). SAVE keeps it.
+    stocked: bool,
 }
 
 impl State {
