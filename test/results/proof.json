@@ -6,85 +6,86 @@
    "unit": "api",
    "status": "skipped",
    "why": "--no-api",
-   "date": "2026-12-26T13:32:01Z",
-   "fingerprint": "b1e72a9e20b27af4ebc168d8ce21719f88039a330c4bb3fab3ae762aa8b5487c",
-   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
-   "moduleCommit": "c8c6f791ee065b3baa0d1dd312323159276d9635",
+   "date": "2026-12-26T18:19:05Z",
+   "fingerprint": "12806c8681189f4d997f44b03a7df68a56301a288dbf934e91dec10797e7ae32",
+   "shellCommit": "e5939b927be67392c8cd1bfc35970b674c0579ad",
+   "moduleCommit": "468205409dd5238c69ba182aba174fbf19b6486f",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "410cb403e287"
+   "dependencies": "f116c561ad5f"
   },
   "checks": {
    "format": 1,
    "unit": "checks",
    "status": "skipped",
    "why": "none listed",
-   "date": "2026-12-26T13:32:01Z",
-   "fingerprint": "b1e72a9e20b27af4ebc168d8ce21719f88039a330c4bb3fab3ae762aa8b5487c",
-   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
-   "moduleCommit": "c8c6f791ee065b3baa0d1dd312323159276d9635",
+   "date": "2026-12-26T18:19:05Z",
+   "fingerprint": "12806c8681189f4d997f44b03a7df68a56301a288dbf934e91dec10797e7ae32",
+   "shellCommit": "e5939b927be67392c8cd1bfc35970b674c0579ad",
+   "moduleCommit": "468205409dd5238c69ba182aba174fbf19b6486f",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "410cb403e287"
+   "dependencies": "f116c561ad5f"
   },
   "golden": {
    "format": 1,
    "unit": "golden",
    "status": "pass",
    "why": "1 view(s) as stored",
-   "date": "2026-12-26T13:32:01Z",
-   "fingerprint": "b1e72a9e20b27af4ebc168d8ce21719f88039a330c4bb3fab3ae762aa8b5487c",
-   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
-   "moduleCommit": "c8c6f791ee065b3baa0d1dd312323159276d9635",
+   "date": "2026-12-26T18:19:05Z",
+   "fingerprint": "12806c8681189f4d997f44b03a7df68a56301a288dbf934e91dec10797e7ae32",
+   "shellCommit": "e5939b927be67392c8cd1bfc35970b674c0579ad",
+   "moduleCommit": "468205409dd5238c69ba182aba174fbf19b6486f",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "410cb403e287"
+   "dependencies": "f116c561ad5f"
   },
   "links": {
    "format": 1,
    "unit": "links",
    "status": "pass",
    "why": "4 pages, 22 links, external skipped",
-   "date": "2026-12-26T13:50:03Z",
-   "fingerprint": "b1e72a9e20b27af4ebc168d8ce21719f88039a330c4bb3fab3ae762aa8b5487c",
-   "shellCommit": "57c56add232608aaced68e6e2b6c40400d767cdc",
-   "moduleCommit": "d115f806c087bd5f9374064eabdeebeddb38b797",
+   "date": "2026-12-26T18:19:05Z",
+   "fingerprint": "12806c8681189f4d997f44b03a7df68a56301a288dbf934e91dec10797e7ae32",
+   "shellCommit": "e5939b927be67392c8cd1bfc35970b674c0579ad",
+   "moduleCommit": "468205409dd5238c69ba182aba174fbf19b6486f",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "410cb403e287"
+   "dependencies": "f116c561ad5f"
   },
   "rust": {
    "format": 1,
    "unit": "rust",
    "status": "skipped",
    "why": "--no-rust",
-   "date": "2026-12-26T13:32:01Z",
-   "fingerprint": "b1e72a9e20b27af4ebc168d8ce21719f88039a330c4bb3fab3ae762aa8b5487c",
-   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
-   "moduleCommit": "c8c6f791ee065b3baa0d1dd312323159276d9635",
+   "date": "2026-12-26T18:19:05Z",
+   "fingerprint": "12806c8681189f4d997f44b03a7df68a56301a288dbf934e91dec10797e7ae32",
+   "shellCommit": "e5939b927be67392c8cd1bfc35970b674c0579ad",
+   "moduleCommit": "468205409dd5238c69ba182aba174fbf19b6486f",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "410cb403e287"
+   "dependencies": "f116c561ad5f"
   }
  },
  "sets": {
-  "410cb403e287": [
+  "f116c561ad5f": [
    "Cart-Library.WBSps.ca/.github/workflows/links.yml",
+   "Cart-Library.WBSps.ca/.github/workflows/test.yml",
    "Cart-Library.WBSps.ca/LICENSE",
    "Cart-Library.WBSps.ca/NOTICE",
    "Cart-Library.WBSps.ca/README.md",
@@ -96,6 +97,8 @@
    "Cart-Library.WBSps.ca/midi/profile.json",
    "Cart-Library.WBSps.ca/module-interface.json",
    "Cart-Library.WBSps.ca/module.json",
+   "Cart-Library.WBSps.ca/rust-toolchain.toml",
+   "Cart-Library.WBSps.ca/rust/Cargo.lock",
    "Cart-Library.WBSps.ca/rust/Cargo.toml",
    "Cart-Library.WBSps.ca/rust/build.rs",
    "Cart-Library.WBSps.ca/rust/examples/use_it.rs",
