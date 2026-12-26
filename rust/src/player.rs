@@ -4,7 +4,7 @@
 //! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API (Application Programming Interface) and the disk.
 //! Used by: lib.rs (`start`), api.rs (`lay`, `STARTED`).
 
-use crate::{decode, flow_id, state, Cart, Decoded, Pcm, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
+use crate::{decode, flow_id, state, Cart, Decoded, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -192,6 +192,7 @@ fn write_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Pcm;
 
     /// A playing cart with a track of the given number of frames. The left sample is the frame number plus one.
     fn playing_cart(track_frames: usize) -> Cart {
