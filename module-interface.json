@@ -4,10 +4,11 @@
   "path": "Cart-Library.WBSps.ca",
   "shell": {
     "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
-    "commit": "a9f051b65b3c317d087279e534c4ec13c90a34f0"
+    "commit": "db1b52c5c038396cba1c11b8185f8997b133ad0b"
   },
   "takes": {
     "shell": [
+      "src/core/escape-markup",
       "src/modules/carts-client",
       "src/views/xtm/lib/dot-keyboard",
       "src/views/xtm/lib/dot-name",

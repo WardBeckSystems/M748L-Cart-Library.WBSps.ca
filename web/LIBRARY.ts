@@ -20,9 +20,8 @@ import { carts, nameOf, clock } from '../../src/modules/carts-client';
 import { dotNameSvg, fitDots, setDotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu } from '../../src/views/xtm/lib/dot-select';
 import { openDotKeyboard } from '../../src/views/xtm/lib/dot-keyboard';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
-/** Escapes text for HTML (HyperText Markup Language). */
-const escapeHtml = (text: unknown) => String(text ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** The characters in each line, and the lines on each page. Why: the red lists have a fixed size. */
 const COLUMNS = 16;
 const LINES = 7;
@@ -33,7 +32,7 @@ const ui = { libraryPage: 0, playlistPage: 0, libraryPick: '', playlistPick: -1,
 /** Draws one red line of a list, green when picked (the style class `.wbs-sels-dm`). It has a fixed width; a longer name is cut to fit. Why: all the lists use it. */
 function line(text: string, attributes: string, on: boolean, title: string): string {
   const fitted = fitDots(text.toUpperCase(), COLUMNS);
-  return `<button type="button" class="wbs-sel${on ? ' active' : ''}" aria-pressed="${on}" ${attributes} title="${escapeHtml(title)}"><span class="dm-name" style="--dm-cols:${COLUMNS}"><span class="dm-sr">${escapeHtml(text)}</span>`
+  return `<button type="button" class="wbs-sel${on ? ' active' : ''}" aria-pressed="${on}" ${attributes} title="${escapeMarkup(title)}"><span class="dm-name" style="--dm-cols:${COLUMNS}"><span class="dm-sr">${escapeMarkup(text)}</span>`
     + dotNameSvg(fitted, COLUMNS, 'red').replace('<svg ', '<svg class="dm-r" ') + dotNameSvg(fitted, COLUMNS, 'green').replace('<svg ', '<svg class="dm-g" ') + '</span></button>';
 }
 /** An empty line. Why: each list shows LINES lines, also when it has fewer items. */
@@ -43,20 +42,20 @@ const blankLine = '<div class="wbs-sel cl-blank" aria-hidden="true"></div>';
 const pages = (lineCount: number) => Math.max(1, Math.ceil(lineCount / LINES));
 /** Draws one key; it is disabled without the TAP. Why: all the groups use it. */
 const key = (label: string, attributes: string, title: string, on = false, enabled = true) =>
-  `<button type="button" class="wbs-key${on ? ' active' : ''}" aria-pressed="${on}" ${attributes} title="${escapeHtml(title)}"${enabled && carts.online ? '' : ' disabled'}>${label}</button>`;
+  `<button type="button" class="wbs-key${on ? ' active' : ''}" aria-pressed="${on}" ${attributes} title="${escapeMarkup(title)}"${enabled && carts.online ? '' : ' disabled'}>${label}</button>`;
 
 /** Draws the LIBRARY group: one page of files and its keys. */
 function libraryGroup(): string {
   const library = carts.state.library;
   ui.libraryPage = Math.min(ui.libraryPage, pages(library.length) - 1);
   const shown = library.slice(ui.libraryPage * LINES, ui.libraryPage * LINES + LINES);
-  const lines = shown.map((item) => line(item.name, `data-cl-lib="${escapeHtml(item.path)}"`, item.path === ui.libraryPick, `${item.path} · ${clock(item.secs)}`));
+  const lines = shown.map((item) => line(item.name, `data-cl-lib="${escapeMarkup(item.path)}"`, item.path === ui.libraryPick, `${item.path} · ${clock(item.secs)}`));
   if (!library.length) lines.push(line(carts.online ? 'NO FILES' : 'NO TAP', 'data-cl-none disabled', false, carts.online ? `Put audio files in ${carts.state.dir}, then RESCAN` : 'Start the Ward-Beck Audio Tap: it holds the library'));
   while (lines.length < LINES) lines.push(blankLine);
   const samples = carts.state.samples;
   const note = samples?.state === 'loading' ? `LOADING SAMPLE TRACKS ${samples.loaded}/${samples.total || '…'}` : samples?.message ?? '';
-  return `<div class="wbs-mod-grp cl-list" data-title="LIBRARY ${ui.libraryPage + 1}/${pages(library.length)}" title="${escapeHtml(carts.state.dir)}">
-      ${note ? `<div class="cl-samples" role="status">${escapeHtml(note)}</div>` : ''}
+  return `<div class="wbs-mod-grp cl-list" data-title="LIBRARY ${ui.libraryPage + 1}/${pages(library.length)}" title="${escapeMarkup(carts.state.dir)}">
+      ${note ? `<div class="cl-samples" role="status">${escapeMarkup(note)}</div>` : ''}
       <div class="wbs-sels wbs-sels-dm" role="listbox" aria-label="Library">${lines.join('')}</div>
       <div class="wbs-keys" style="--wbs-keys:4">${key('◀', 'data-cl-page="lib:-1"', 'The page before')}${key('▶', 'data-cl-page="lib:1"', 'The next page')}${key('ADD', 'data-cl-add', 'ADD the picked file at the end of the playlist', false, !!ui.libraryPick)}${key('RESCAN', 'data-cl-rescan', `Read the library folder again (${carts.state.dir})`)}</div>
     </div>`;
@@ -87,14 +86,14 @@ function playlistGroup(): string {
   const matchTitle = state.match === undefined && carts.online ? 'MATCH: this Audio Tap has no loudness matching: install a newer one'
     : `MATCH: each cart starts at -23 LUFS (Loudness Units relative to Full Scale), its peak at or under -1 dBFS (lit: on)`;
   return `<div class="wbs-mod-grp cl-pl" data-title="PLAYLIST">
-      <span class="dm-name cl-pl-scr" role="button" tabindex="0" aria-haspopup="listbox" data-cl-pl-scr aria-label="${escapeHtml(`Playlist ${state.current}: the list`)}" title="${escapeHtml(`${state.current}: ${state.tracks.length} tracks${state.dirty ? ' · changes not saved' : ''}`)}"></span>
+      <span class="dm-name cl-pl-scr" role="button" tabindex="0" aria-haspopup="listbox" data-cl-pl-scr aria-label="${escapeMarkup(`Playlist ${state.current}: the list`)}" title="${escapeMarkup(`${state.current}: ${state.tracks.length} tracks${state.dirty ? ' · changes not saved' : ''}`)}"></span>
       <div class="wbs-keys" style="--wbs-keys:6">${key('BACK', 'data-cl-step="-1"', 'The playlist before', false, state.playlists.length > 1)}${key('NEXT', 'data-cl-step="1"', 'The next playlist', false, state.playlists.length > 1)}${key('SAVE', 'data-cl-save', state.dirty ? 'SAVE: keep the changes (lit: not kept yet)' : 'SAVE: every playlist kept', state.dirty)}${key('SAVE AS', 'data-cl-save-as', 'SAVE AS: a copy under a new name')}${key('DELETE', 'data-cl-delete', armed ? 'Press again to throw this playlist away' : 'DELETE: press twice', armed, state.playlists.length > 1)}${key('MATCH', 'data-cl-match', matchTitle, matching, state.match !== undefined)}</div>
     </div>`;
 }
 
 /** Draws the whole LIBRARY module. Why: the carts view puts it first in the rack. */
 export function libraryHtml(): string {
-  return `<section class="wbs-mod cl-mod" aria-label="Cart library" title="${escapeHtml(`The cart library: ${carts.state.dir || 'the TAP\'s ~/Music/Carts'}`)}">
+  return `<section class="wbs-mod cl-mod" aria-label="Cart library" title="${escapeMarkup(`The cart library: ${carts.state.dir || 'the TAP\'s ~/Music/Carts'}`)}">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M748L</span></div>
     ${playlistGroup()}${libraryGroup()}${tracksGroup()}
     <div class="wbs-mod-does">CART LIBRARY</div>
