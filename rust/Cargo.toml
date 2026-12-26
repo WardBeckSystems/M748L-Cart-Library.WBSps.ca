@@ -1,22 +1,24 @@
 [package]
 name = "wbs-carts"
 description = "The CARTS rack (the XTM's PLAYOUT ▸ CARTS): the cart library and its playlists, four PL400 four-cart players over stereo MXL flows"
-version.workspace = true
-edition.workspace = true
-license-file.workspace = true
-publish.workspace = true
+version = "26.12.22"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
 
+# The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
+# Audio Tap patches that address to its core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
-serde_json.workspace = true
+serde_json = { version = "1", features = ["preserve_order"] }
 # the BS.1770 loudness of each cart file (rust/src/loudness.rs)
-wbs-fault-detectors.workspace = true
-wbs-log.workspace = true
-wbs-mxl.workspace = true
-wbs-plugin.workspace = true
+wbs-fault-detectors = { git = "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca", rev = "543cf3ebfbc28104541088e17046cb0d26a9adbf" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
+wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
 # the sample-track library on the web, kept in memory (Tap utils/samples)
-wbs-samples.workspace = true
+wbs-samples = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }
 # every cart file decoded here, pure Rust on Linux / Windows / macOS: WAV, AIFF, FLAC, MP3, AAC / M4A, ALAC, Ogg Vorbis
 symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "pcm", "adpcm", "flac", "mp3", "aac", "isomp4", "alac", "ogg", "vorbis"] }
 
 [build-dependencies]
-wbs-plugin-build.workspace = true
+wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", tag = "v1.0.0" }

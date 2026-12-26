@@ -334,6 +334,14 @@ See [midi/README.md](midi/README.md) and [midi/profile.json](midi/profile.json).
 The profile is a draft under the development manufacturer identifier 7D. It is not registered with the MIDI Association.
 The XTM tool `tools/midi2_profiles.py` writes these files. Do not edit them by hand.
 
+## Test this repository alone
+
+A clone of this repository is enough: the shared crates come from git. On Linux, first install `libasound2-dev libudev-dev pkg-config`.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml
+```
+
 ## Licence
 
 Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
