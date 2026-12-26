@@ -13,7 +13,7 @@
       "guide": [
         "SET sound files in your folder Music/Carts.",
         "PUSH RESCAN to read that folder.",
-        "PICK a file, then PUSH ADD.",
+        "PICK a file, then ADD.",
         "PUSH UP or DOWN to move it.",
         "PUSH SAVE to keep the PLAYLIST.",
         "PUSH MATCH for one loudness on each cart.",
