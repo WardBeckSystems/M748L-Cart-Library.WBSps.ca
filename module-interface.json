@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "interfaceVersion": 1,
+  "path": "Cart-Library.WBSps.ca",
+  "shell": {
+    "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
+    "commit": "a9f051b65b3c317d087279e534c4ec13c90a34f0"
+  },
+  "takes": {
+    "shell": [
+      "src/modules/carts-client",
+      "src/views/xtm/lib/dot-keyboard",
+      "src/views/xtm/lib/dot-name",
+      "src/views/xtm/lib/dot-select"
+    ],
+    "otherModules": [],
+    "packages": [],
+    "audioTapWorkspace": [
+      "(the workspace itself)",
+      "serde_json",
+      "wbs-fault-detectors",
+      "wbs-log",
+      "wbs-mxl",
+      "wbs-plugin",
+      "wbs-plugin-build",
+      "wbs-samples"
+    ],
+    "gitCrates": [],
+    "outside": []
+  },
+  "selfContained": false,
+  "notYet": [
+    "its Rust crate builds only inside the Audio Tap workspace"
+  ]
+}
