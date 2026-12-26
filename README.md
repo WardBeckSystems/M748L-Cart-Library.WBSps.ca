@@ -56,6 +56,9 @@ Put your audio files in `~/Music/Carts` on the computer of the Audio Tap. Open *
 - **SAVE** is on while the playlist has changes that are not kept. Push it before you stop the Tap.
 - **DELETE** needs two pushes. The last playlist cannot be deleted.
 
+The sample tracks (`SHLOCK/`) come from the internet into the memory of the Tap when the CARTS rack first shows.
+**RESCAN** tries again after a failure. `WBS_SAMPLES_URL` gives the Tap another address for the library.
+
 ## Controls
 
 | Group | What it does |

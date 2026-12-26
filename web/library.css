@@ -6,6 +6,7 @@
 .cl-mod .cl-pl-scr { display: block; width: 100%; max-width: 100%; box-sizing: border-box; aspect-ratio: 16 / 1.6; cursor: pointer; }
 .cl-mod .cl-pl-scr:hover, .cl-mod .cl-pl-scr:focus-visible { outline: 1px solid rgba(255, 59, 47, 0.55); outline-offset: 1px; }
 .cl-mod .cl-list { display: flex; flex-direction: column; gap: 4px; padding: 2px 8px; }
+.cl-mod .cl-samples { font: 700 9px 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #ffb020; text-align: center; }
 .cl-mod .cl-list .wbs-keys .wbs-key { font-size: 0.5rem; }
 .cl-mod .cl-pl .wbs-keys .wbs-key { font-size: 0.48rem; }
 /* an empty line keeps the list's height */

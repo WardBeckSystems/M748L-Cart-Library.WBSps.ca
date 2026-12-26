@@ -53,7 +53,10 @@ function libraryGroup(): string {
   const lines = shown.map((item) => line(item.name, `data-cl-lib="${escapeHtml(item.path)}"`, item.path === ui.libraryPick, `${item.path} · ${clock(item.secs)}`));
   if (!library.length) lines.push(line(carts.online ? 'NO FILES' : 'NO TAP', 'data-cl-none disabled', false, carts.online ? `Put audio files in ${carts.state.dir}, then RESCAN` : 'Start the Ward-Beck Audio Tap: it holds the library'));
   while (lines.length < LINES) lines.push(blankLine);
+  const samples = carts.state.samples;
+  const note = samples?.state === 'loading' ? `LOADING SAMPLE TRACKS ${samples.loaded}/${samples.total || '…'}` : samples?.message ?? '';
   return `<div class="wbs-mod-grp cl-list" data-title="LIBRARY ${ui.libraryPage + 1}/${pages(library.length)}" title="${escapeHtml(carts.state.dir)}">
+      ${note ? `<div class="cl-samples" role="status">${escapeHtml(note)}</div>` : ''}
       <div class="wbs-sels wbs-sels-dm" role="listbox" aria-label="Library">${lines.join('')}</div>
       <div class="wbs-keys" style="--wbs-keys:4">${key('◀', 'data-cl-page="lib:-1"', 'The page before')}${key('▶', 'data-cl-page="lib:1"', 'The next page')}${key('ADD', 'data-cl-add', 'ADD the picked file at the end of the playlist', false, !!ui.libraryPick)}${key('RESCAN', 'data-cl-rescan', `Read the library folder again (${carts.state.dir})`)}</div>
     </div>`;
