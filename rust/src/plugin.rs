@@ -109,6 +109,8 @@ pub fn parameters() -> Vec<wbs_plugin::params::Param> {
     const PLUGIN: &str = "carts";
     const ENDPOINT: &str = "/api/carts";
     let mut parameters = Vec::new();
+    parameters.push(Param::boolean(PLUGIN, "carts/match".to_string(), "CARTS · MATCH".to_string()).read(ENDPOINT, "/match".to_string()));
+    parameters.push(Param::action(PLUGIN, "carts/match/toggle".to_string(), "CARTS · MATCH KEY".to_string()).write(ENDPOINT, r#"{"match": "toggle"}"#.to_string()));
     for player in 0..crate::PLAYERS {
         let (path, label) = (format!("carts/{}", player + 1), format!("PL400 {}", player + 1));
         parameters.push(Param::action(PLUGIN, format!("{path}/screw"), format!("{label} · NEXT 4")).write(ENDPOINT, format!(r#"{{"screw": {player}}}"#)));

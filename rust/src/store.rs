@@ -84,10 +84,11 @@ pub(crate) fn load() -> State {
         playlists.insert("CARTS 1".into(), Playlist::laid(library.iter().map(|item| item.path.clone()).collect()));
     }
     let current = saved.get("current").and_then(Value::as_str).filter(|current| playlists.contains_key(*current)).map(String::from).unwrap_or_else(|| playlists.keys().next().cloned().unwrap_or_default());
-    State { directory, library, playlists, current, dirty: false, carts: Default::default(), error: String::new() }
+    let match_loudness = saved.get("match").and_then(Value::as_bool).unwrap_or(false);
+    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, error: String::new() }
 }
 
-/// Writes the current playlist name and all the playlists to carts.json, and clears `dirty`.
+/// Writes the current playlist name, all the playlists and MATCH to carts.json, and clears `dirty`.
 ///
 /// Why: SAVE, SAVE AS, DELETE and a playlist pick must stay after a restart of the Tap.
 pub(crate) fn save(state: &mut State) -> Result<(), String> {
@@ -100,7 +101,7 @@ pub(crate) fn save(state: &mut State) -> Result<(), String> {
     if let Some(folder) = path.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    std::fs::write(&path, json!({"current": state.current, "playlists": playlists}).to_string()).map_err(|error| format!("{}: {error}", path.display()))?;
+    std::fs::write(&path, json!({"current": state.current, "playlists": playlists, "match": state.match_loudness}).to_string()).map_err(|error| format!("{}: {error}", path.display()))?;
     state.dirty = false;
     wbs_log::info("carts", &format!("playlists saved ({})", path.display()));
     Ok(())
@@ -113,6 +114,6 @@ impl State {
     pub(crate) fn empty() -> State {
         let mut playlists = BTreeMap::new();
         playlists.insert("CARTS 1".to_string(), Playlist::laid(Vec::new()));
-        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), error: String::new() }
+        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, error: String::new() }
     }
 }

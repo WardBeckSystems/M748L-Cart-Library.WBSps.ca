@@ -12,19 +12,24 @@
 //!   1-4, #2 plays tracks 5-8 … Each PL400 has an offset into the playlist. Its top screw moves it on by four tracks.
 //!   After the last track, it goes back to the start.
 //! - A pick of a track on the red screen of a cart writes the track into the playlist at the place of that cart.
-//! - SAVE keeps the playlists, their offsets and the LOOP keys in carts.json. Until then, the state is "dirty".
+//! - SAVE keeps the playlists, their offsets, the LOOP keys and MATCH in carts.json. Until then, the state is "dirty".
 //! - Each PL400 is one stereo 48 kilohertz MXL (Media eXchange Layer) flow `wbs-carts-pl400-<n>` (its four carts added together), with its own
 //!   AES67 transmitter (aes67 on_demand).
 //! - A push of a cart key plays the cart from the start. A second push stops it. At its end, the cart stops, or starts
 //!   again while its LOOP is latched.
-//! - When a cart takes a file, a thread decodes the whole file into memory (decode.rs), outside the write loop.
+//! - When a cart takes a file, a thread decodes the whole file into memory (decode.rs), outside the write loop, and
+//!   measures its loudness (loudness.rs).
+//! - While MATCH is on, a push of a cart key plays the file at -23 LUFS (Loudness Units relative to Full Scale), with its
+//!   sample peak held at or under -1 dBFS (decibels relative to full scale). A sound that plays keeps its level.
 //!
 //! ```text
 //! GET  /api/carts  {`dir`, library: [{path, name, `secs`}], playlists: [name], current, dirty, tracks: [path],
-//!                   modules: [{flow, offset, carts: [{track, name, `secs`, `pos_s`, playing, loop, ready, error}]}], error}
+//!                   modules: [{flow, offset, carts: [{track, name, `secs`, `pos_s`, playing, loop, ready,
+//!                   `lufs`, `match_db`, error}]}], match, error}
 //! POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}
 //!                  {"select": name}  {"save": true}  {"save_as": name}  {"delete": name}  {"rescan": true}
 //!                  {"add": path}  {"remove": i}  {"move": [i, -1 | 1]}
+//!                  {"match": true | false | "toggle"}
 //! ```
 //!
 //! Files: this file holds the shared state. store.rs reads the library and keeps the playlists. player.rs loads the
@@ -34,6 +39,7 @@ mod api;
 mod crowd;
 mod decode;
 mod laff;
+mod loudness;
 mod player;
 mod plugin;
 mod store;
@@ -88,14 +94,35 @@ impl Playlist {
     }
 }
 
+/// One decoded file: its audio, its integrated loudness and the gain that matches it (loudness.rs).
+struct Decoded {
+    /// The decoded audio, interleaved stereo f32 at SAMPLE_RATE.
+    samples: Vec<f32>,
+    /// The integrated loudness, LUFS (Loudness Units relative to Full Scale); None for a very short or silent file.
+    loudness: Option<f64>,
+    /// The gain to the target loudness, decibels.
+    match_gain_decibels: f64,
+}
+
+impl Decoded {
+    /// Measures the decoded audio `samples`. Why: each file is measured once, by the thread that decodes it.
+    fn measured(samples: Vec<f32>) -> Decoded {
+        let loudness = loudness::integrated_loudness(&samples, SAMPLE_RATE);
+        let match_gain_decibels = loudness::match_gain_decibels(&samples, loudness);
+        Decoded { samples, loudness, match_gain_decibels }
+    }
+}
+
 /// One cart: its track, its decoded audio (when ready), its play position, its state and its last error.
 ///
 /// Why: the write loop plays each cart from this state.
 #[derive(Default)]
 struct Cart {
     track: String,
-    /// The decoded audio, interleaved stereo f32 at SAMPLE_RATE. None until the decoder is done.
-    pcm: Option<Arc<Vec<f32>>>,
+    /// The decoded file. None until the decoder is done.
+    audio: Option<Arc<Decoded>>,
+    /// True when this play is loudness matched: MATCH as it was at the push of the key, so that a sound never steps in level.
+    matched: bool,
     /// The play position, in frames.
     position: usize,
     playing: bool,
@@ -120,6 +147,8 @@ struct State {
     /// True when the playlists have changes that SAVE did not keep.
     dirty: bool,
     carts: [[Cart; CARTS]; PLAYERS],
+    /// MATCH: each cart starts at the target loudness (loudness.rs). SAVE keeps it.
+    match_loudness: bool,
     error: String,
 }
 

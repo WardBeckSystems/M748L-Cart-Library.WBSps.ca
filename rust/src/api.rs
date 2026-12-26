@@ -24,11 +24,12 @@ pub fn status() -> Value {
             let carts: Vec<Value> = (0..CARTS)
                 .map(|cart| {
                     let cart_state = &state.carts[player][cart];
-                    let seconds = cart_state.pcm.as_ref().map(|pcm| pcm.len() as f64 / 2.0 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
+                    let seconds = cart_state.audio.as_ref().map(|audio| audio.samples.len() as f64 / 2.0 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
                     json!({
                         "track": cart_state.track, "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
                         "secs": seconds, "pos_s": cart_state.position as f64 / SAMPLES_PER_SECOND as f64, "playing": cart_state.playing, "loop": playlist.loops[player][cart],
-                        "ready": cart_state.pcm.is_some(), "error": cart_state.error,
+                        "ready": cart_state.audio.is_some(), "error": cart_state.error,
+                        "lufs": cart_state.audio.as_ref().and_then(|audio| audio.loudness), "match_db": cart_state.audio.as_ref().map(|audio| audio.match_gain_decibels),
                     })
                 })
                 .collect();
@@ -44,6 +45,7 @@ pub fn status() -> Value {
         "dirty": state.dirty,
         "tracks": playlist.tracks,
         "modules": modules,
+        "match": state.match_loudness,
         "error": state.error,
     })
 }
@@ -118,14 +120,24 @@ fn clean_name(value: &Value) -> Result<String, String> {
 pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
     {
         let mut state = state();
+        // first, so that one body can set MATCH and start a cart
+        if let Some(value) = body.get("match") {
+            state.match_loudness = match value.as_str() {
+                Some("toggle") => !state.match_loudness,
+                _ => value.as_bool().ok_or("match: true, false or \"toggle\"")?,
+            };
+            state.dirty = true;
+        }
         if let Some(value) = body.get("play") {
             let (player, cart) = player_and_cart(value)?;
+            let matched = state.match_loudness;
             let cart_state = &mut state.carts[player][cart];
             if cart_state.track.is_empty() {
                 return Err("an empty cart: pick a track on its screen".into());
             }
             // The first push plays from the start. The next push stops.
             cart_state.playing = !cart_state.playing;
+            cart_state.matched = matched;
             cart_state.position = 0;
         }
         if let Some(value) = body.get("loop") {
@@ -239,6 +251,14 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn match_is_set_and_toggled() {
+        let ask = |value: Value| post(json!({"match": value}).as_object().unwrap());
+        assert_eq!(ask(json!(true)).unwrap()["match"], true);
+        assert_eq!(ask(json!("toggle")).unwrap()["match"], false);
+        assert!(ask(json!("yes")).is_err());
+    }
 
     #[test]
     fn devices_library_and_four_players() {

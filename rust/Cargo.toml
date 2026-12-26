@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+# the BS.1770 loudness of each cart file (rust/src/loudness.rs)
+wbs-fault-detectors.workspace = true
 wbs-log.workspace = true
 wbs-mxl.workspace = true
 wbs-plugin.workspace = true
