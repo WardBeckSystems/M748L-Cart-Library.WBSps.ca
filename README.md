@@ -1,5 +1,86 @@
 # M748L Cart Library
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### M748L Cart Library (files and playlists)
+
+```mermaid
+flowchart LR
+    M748L__files[("CART FILES")]
+    M748L__playlist[["PLAYLIST"]]
+    M748L__decode["DECODE"]
+    M748L__resample["RESAMPLE"]
+    M748L__loudness>"LOUDNESS MEASURE"]
+    M748L__files --> M748L__decode
+    M748L__decode --> M748L__resample
+    M748L__resample --> PL400__play
+    M748L__resample --> M748L__loudness
+    M748L__loudness -.-> PL400__match
+    M748L__playlist -.-> M748L__decode
+    PL400__play["PL400 · PLAY KEYS"]:::outside
+    PL400__match["PL400 · MATCH GAIN"]:::outside
+    classDef outside stroke-dasharray: 4 4
+```
+
+### PL400 Cart players (four modules of four carts)
+
+```mermaid
+flowchart LR
+    PL400__play(["PLAY KEYS"])
+    PL400__loop{{"LOOP"}}
+    PL400__match[/"MATCH GAIN"\]
+    PL400__sum(("MODULE SUM"))
+    PL400__output(["PL400 OUT"])
+    PL400__play --> PL400__match
+    PL400__match --> PL400__sum
+    PL400__sum --> PL400__output
+    PL400__loop -.-> PL400__play
+```
+
+### LAFF BOX Laff Box (32 keys)
+
+```mermaid
+flowchart LR
+    LAFF_BOX__keys[["32 KEYS"]]
+    LAFF_BOX__files[("SOUND FILES")]
+    LAFF_BOX__speed[["SPEED / CLUTCH"]]
+    LAFF_BOX__reader["VARISPEED READ"]
+    LAFF_BOX__envelope[/"KEY ENVELOPE"\]
+    LAFF_BOX__sum(("SUM"))
+    LAFF_BOX__output(["LAFF OUT"])
+    LAFF_BOX__files --> LAFF_BOX__reader
+    LAFF_BOX__reader --> LAFF_BOX__envelope
+    LAFF_BOX__envelope --> LAFF_BOX__sum
+    LAFF_BOX__sum --> LAFF_BOX__output
+    LAFF_BOX__keys -.-> LAFF_BOX__envelope
+    LAFF_BOX__speed -.-> LAFF_BOX__reader
+```
+
+### AUDIENCE Audience rack (five loop, two laugh, two hoot players)
+
+```mermaid
+flowchart LR
+    AUDIENCE__files[("AUDIENCE FILES")]
+    AUDIENCE__keys[["PLAY KEYS"]]
+    AUDIENCE__size[["AUDIENCE SIZE"]]
+    AUDIENCE__voices["VOICES"]
+    AUDIENCE__scale[/"VOICE GAIN"\]
+    AUDIENCE__sum(("PLAYER SUM"))
+    AUDIENCE__output(["AUDIENCE OUT 1-9"])
+    AUDIENCE__files --> AUDIENCE__voices
+    AUDIENCE__voices --> AUDIENCE__scale
+    AUDIENCE__scale --> AUDIENCE__sum
+    AUDIENCE__sum --> AUDIENCE__output
+    AUDIENCE__keys -.-> AUDIENCE__voices
+    AUDIENCE__size -.-> AUDIENCE__voices
+    AUDIENCE__size -.-> AUDIENCE__scale
+```
+
+<!-- /made:blocks -->
+
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|

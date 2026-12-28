@@ -30,7 +30,8 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
       "parameters": [
         {
@@ -64,6 +65,278 @@
         {
           "path": "carts/match/toggle",
           "kind": "action"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "M748L/files",
+          "label": "CART FILES",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "M748L/playlist",
+          "label": "PLAYLIST",
+          "role": "control",
+          "parameters": [
+            "carts/N/N/track",
+            "carts/N/screw"
+          ]
+        },
+        {
+          "name": "M748L/decode",
+          "label": "DECODE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M748L/resample",
+          "label": "RESAMPLE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "M748L/loudness",
+          "label": "LOUDNESS MEASURE",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "PL400/play",
+          "label": "PLAY KEYS",
+          "role": "generator",
+          "parameters": [
+            "carts/N/N/play",
+            "carts/N/N/playing"
+          ]
+        },
+        {
+          "name": "PL400/loop",
+          "label": "LOOP",
+          "role": "switch",
+          "parameters": [
+            "carts/N/N/loop",
+            "carts/N/N/loop/toggle"
+          ]
+        },
+        {
+          "name": "PL400/match",
+          "label": "MATCH GAIN",
+          "role": "gain",
+          "parameters": []
+        },
+        {
+          "name": "PL400/sum",
+          "label": "MODULE SUM",
+          "role": "mixer",
+          "parameters": []
+        },
+        {
+          "name": "PL400/output",
+          "label": "PL400 OUT",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/keys",
+          "label": "32 KEYS",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/files",
+          "label": "SOUND FILES",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/speed",
+          "label": "SPEED / CLUTCH",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/reader",
+          "label": "VARISPEED READ",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/envelope",
+          "label": "KEY ENVELOPE",
+          "role": "gain",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/sum",
+          "label": "SUM",
+          "role": "mixer",
+          "parameters": []
+        },
+        {
+          "name": "LAFF BOX/output",
+          "label": "LAFF OUT",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/files",
+          "label": "AUDIENCE FILES",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/keys",
+          "label": "PLAY KEYS",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/size",
+          "label": "AUDIENCE SIZE",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/voices",
+          "label": "VOICES",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/scale",
+          "label": "VOICE GAIN",
+          "role": "gain",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/sum",
+          "label": "PLAYER SUM",
+          "role": "mixer",
+          "parameters": []
+        },
+        {
+          "name": "AUDIENCE/output",
+          "label": "AUDIENCE OUT 1-9",
+          "role": "output",
+          "parameters": []
+        }
+      ],
+      "connections": [
+        {
+          "source": "M748L/files",
+          "destination": "M748L/decode",
+          "control": false
+        },
+        {
+          "source": "M748L/decode",
+          "destination": "M748L/resample",
+          "control": false
+        },
+        {
+          "source": "M748L/resample",
+          "destination": "PL400/play",
+          "control": false
+        },
+        {
+          "source": "M748L/resample",
+          "destination": "M748L/loudness",
+          "control": false
+        },
+        {
+          "source": "M748L/loudness",
+          "destination": "PL400/match",
+          "control": true
+        },
+        {
+          "source": "M748L/playlist",
+          "destination": "M748L/decode",
+          "control": true
+        },
+        {
+          "source": "PL400/play",
+          "destination": "PL400/match",
+          "control": false
+        },
+        {
+          "source": "PL400/match",
+          "destination": "PL400/sum",
+          "control": false
+        },
+        {
+          "source": "PL400/sum",
+          "destination": "PL400/output",
+          "control": false
+        },
+        {
+          "source": "PL400/loop",
+          "destination": "PL400/play",
+          "control": true
+        },
+        {
+          "source": "LAFF BOX/files",
+          "destination": "LAFF BOX/reader",
+          "control": false
+        },
+        {
+          "source": "LAFF BOX/reader",
+          "destination": "LAFF BOX/envelope",
+          "control": false
+        },
+        {
+          "source": "LAFF BOX/envelope",
+          "destination": "LAFF BOX/sum",
+          "control": false
+        },
+        {
+          "source": "LAFF BOX/sum",
+          "destination": "LAFF BOX/output",
+          "control": false
+        },
+        {
+          "source": "LAFF BOX/keys",
+          "destination": "LAFF BOX/envelope",
+          "control": true
+        },
+        {
+          "source": "LAFF BOX/speed",
+          "destination": "LAFF BOX/reader",
+          "control": true
+        },
+        {
+          "source": "AUDIENCE/files",
+          "destination": "AUDIENCE/voices",
+          "control": false
+        },
+        {
+          "source": "AUDIENCE/voices",
+          "destination": "AUDIENCE/scale",
+          "control": false
+        },
+        {
+          "source": "AUDIENCE/scale",
+          "destination": "AUDIENCE/sum",
+          "control": false
+        },
+        {
+          "source": "AUDIENCE/sum",
+          "destination": "AUDIENCE/output",
+          "control": false
+        },
+        {
+          "source": "AUDIENCE/keys",
+          "destination": "AUDIENCE/voices",
+          "control": true
+        },
+        {
+          "source": "AUDIENCE/size",
+          "destination": "AUDIENCE/voices",
+          "control": true
+        },
+        {
+          "source": "AUDIENCE/size",
+          "destination": "AUDIENCE/scale",
+          "control": true
         }
       ]
     }

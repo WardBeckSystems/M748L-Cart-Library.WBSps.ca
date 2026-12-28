@@ -1,0 +1,314 @@
+{
+ "format": 1,
+ "devices": [
+  {
+   "device": "M748L",
+   "title": "Cart Library (files and playlists)",
+   "plugin": "carts",
+   "source": [
+    "rust/src/store.rs",
+    "rust/src/decode.rs",
+    "rust/src/loudness.rs",
+    "rust/src/lib.rs",
+    "rust/src/api.rs"
+   ],
+   "blocks": [
+    {
+     "id": "files",
+     "label": "CART FILES",
+     "role": "store",
+     "does": "Sound files under Music/Carts"
+    },
+    {
+     "id": "playlist",
+     "label": "PLAYLIST",
+     "role": "control",
+     "does": "Track of each cart; the screw steps a module four places on",
+     "parameters": [
+      "carts/N/N/track",
+      "carts/N/screw"
+     ]
+    },
+    {
+     "id": "decode",
+     "label": "DECODE",
+     "role": "processor",
+     "does": "To stereo (mono doubled, further channels dropped), kept in memory"
+    },
+    {
+     "id": "resample",
+     "label": "RESAMPLE",
+     "role": "processor",
+     "does": "To 48 kHz by linear interpolation"
+    },
+    {
+     "id": "loudness",
+     "label": "LOUDNESS MEASURE",
+     "role": "detector",
+     "does": "Weighted integrated loudness; match gain to -23 LUFS (Loudness Units relative to Full Scale), sample peak no higher than -1 dBFS"
+    }
+   ],
+   "connections": [
+    [
+     "files",
+     "decode"
+    ],
+    [
+     "decode",
+     "resample"
+    ],
+    [
+     "resample",
+     "PL400:play"
+    ],
+    [
+     "resample",
+     "loudness"
+    ],
+    [
+     "loudness",
+     "PL400:match",
+     "control"
+    ],
+    [
+     "playlist",
+     "decode",
+     "control"
+    ]
+   ]
+  },
+  {
+   "device": "PL400",
+   "title": "Cart players (four modules of four carts)",
+   "plugin": "carts",
+   "source": [
+    "rust/src/player.rs",
+    "rust/src/api.rs"
+   ],
+   "blocks": [
+    {
+     "id": "play",
+     "label": "PLAY KEYS",
+     "role": "generator",
+     "does": "Push plays from the start, next push stops; no fade",
+     "parameters": [
+      "carts/N/N/play",
+      "carts/N/N/playing"
+     ]
+    },
+    {
+     "id": "loop",
+     "label": "LOOP",
+     "role": "switch",
+     "does": "Starts the file again at its end, else stops",
+     "parameters": [
+      "carts/N/N/loop",
+      "carts/N/N/loop/toggle"
+     ]
+    },
+    {
+     "id": "match",
+     "label": "MATCH GAIN",
+     "role": "gain",
+     "does": "With MATCH on at the push, the file's match gain; else unity"
+    },
+    {
+     "id": "sum",
+     "label": "MODULE SUM",
+     "role": "mixer",
+     "does": "The four carts of a module added"
+    },
+    {
+     "id": "output",
+     "label": "PL400 OUT",
+     "role": "output",
+     "does": "One stereo flow per module"
+    }
+   ],
+   "connections": [
+    [
+     "play",
+     "match"
+    ],
+    [
+     "match",
+     "sum"
+    ],
+    [
+     "sum",
+     "output"
+    ],
+    [
+     "loop",
+     "play",
+     "control"
+    ]
+   ]
+  },
+  {
+   "device": "LAFF BOX",
+   "title": "Laff Box (32 keys)",
+   "plugin": "carts",
+   "source": [
+    "rust/src/laff.rs"
+   ],
+   "blocks": [
+    {
+     "id": "keys",
+     "label": "32 KEYS",
+     "role": "control",
+     "does": "A key sounds while held"
+    },
+    {
+     "id": "files",
+     "label": "SOUND FILES",
+     "role": "store",
+     "does": "Stereo 48 kHz from Music/Laff Box"
+    },
+    {
+     "id": "speed",
+     "label": "SPEED / CLUTCH",
+     "role": "control",
+     "does": "Speed 50 to 200 per cent, pitch follows; the clutch runs down or up at 2 per second"
+    },
+    {
+     "id": "reader",
+     "label": "VARISPEED READ",
+     "role": "processor",
+     "does": "Each held key reads its file with linear interpolation"
+    },
+    {
+     "id": "envelope",
+     "label": "KEY ENVELOPE",
+     "role": "gain",
+     "does": "Opens in 5 ms, fades in 250 ms after release"
+    },
+    {
+     "id": "sum",
+     "label": "SUM",
+     "role": "mixer",
+     "does": "All keys added"
+    },
+    {
+     "id": "output",
+     "label": "LAFF OUT",
+     "role": "output",
+     "does": "Stereo flow wbs-laff"
+    }
+   ],
+   "connections": [
+    [
+     "files",
+     "reader"
+    ],
+    [
+     "reader",
+     "envelope"
+    ],
+    [
+     "envelope",
+     "sum"
+    ],
+    [
+     "sum",
+     "output"
+    ],
+    [
+     "keys",
+     "envelope",
+     "control"
+    ],
+    [
+     "speed",
+     "reader",
+     "control"
+    ]
+   ]
+  },
+  {
+   "device": "AUDIENCE",
+   "title": "Audience rack (five loop, two laugh, two hoot players)",
+   "plugin": "carts",
+   "source": [
+    "rust/src/crowd.rs"
+   ],
+   "blocks": [
+    {
+     "id": "files",
+     "label": "AUDIENCE FILES",
+     "role": "store",
+     "does": "A folder per audience, stereo 48 kHz"
+    },
+    {
+     "id": "keys",
+     "label": "PLAY KEYS",
+     "role": "control",
+     "does": "Push plays, next push stops"
+    },
+    {
+     "id": "size",
+     "label": "AUDIENCE SIZE",
+     "role": "control",
+     "does": "1, 2, 4 or 8 voices per sound"
+    },
+    {
+     "id": "voices",
+     "label": "VOICES",
+     "role": "delay",
+     "does": "Loops: voices spread evenly over the file; laughs and hoots: 70 ms apart"
+    },
+    {
+     "id": "scale",
+     "label": "VOICE GAIN",
+     "role": "gain",
+     "does": "1 / square root of the number of voices"
+    },
+    {
+     "id": "sum",
+     "label": "PLAYER SUM",
+     "role": "mixer",
+     "does": "The playing sounds of a player added"
+    },
+    {
+     "id": "output",
+     "label": "AUDIENCE OUT 1-9",
+     "role": "output",
+     "does": "One stereo flow per player"
+    }
+   ],
+   "connections": [
+    [
+     "files",
+     "voices"
+    ],
+    [
+     "voices",
+     "scale"
+    ],
+    [
+     "scale",
+     "sum"
+    ],
+    [
+     "sum",
+     "output"
+    ],
+    [
+     "keys",
+     "voices",
+     "control"
+    ],
+    [
+     "size",
+     "voices",
+     "control"
+    ],
+    [
+     "size",
+     "scale",
+     "control"
+    ]
+   ]
+  }
+ ]
+}
