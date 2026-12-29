@@ -7,7 +7,7 @@ license = "Apache-2.0"
 publish = false
 
 # The shared crates come from Ward-Beck-Module-Core by tag, so that a clone of this repository builds alone; the
-# Audio Tap patches that address to its SUB MODULE - core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
+# Audio Tap patches that address to its SUB MODULE - SUB MODULE - core/ folder (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 # the BS.1770 loudness of each cart file and its MATCH gain (wbs_fault_detectors::matched)
