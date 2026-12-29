@@ -1,0 +1,14 @@
+# Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
+# Fails on a new or grown complex function (WardBeckSystems/XTM.WBSps.ca#300). The gate is shared:
+# Ward-Beck-Plugin-Core, .github/actions/complexity-gate. What is over a limit today: ../complexity-baseline.json.
+name: Complexity
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  complexity:
+    uses: WardBeckSystems/Ward-Beck-Plugin-Core/.github/workflows/complexity.yml@main
