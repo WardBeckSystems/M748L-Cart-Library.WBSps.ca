@@ -18,7 +18,7 @@
 //! - A push of a cart key plays the cart from the start. A second push stops it. At its end, the cart stops, or starts
 //!   again while its LOOP is latched.
 //! - When a cart takes a file, a thread decodes the whole file into memory (decode.rs), outside the write loop, and
-//!   measures its loudness (loudness.rs).
+//!   measures its loudness (wbs_fault_detectors::matched).
 //! - While MATCH is on, a push of a cart key plays the file at -23 LUFS (Loudness Units relative to Full Scale), with its
 //!   sample peak held at or under -1 dBFS (decibels relative to full scale). A sound that plays keeps its level.
 //!
@@ -39,7 +39,6 @@ mod api;
 mod crowd;
 mod decode;
 mod laff;
-mod loudness;
 mod player;
 mod plugin;
 mod store;
@@ -49,6 +48,7 @@ pub use plugin::plug;
 pub use store::library_directory;
 
 use std::collections::BTreeMap;
+use wbs_fault_detectors::matched::{integrated_loudness_of_stereo, match_gain_decibels};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -94,7 +94,7 @@ impl Playlist {
     }
 }
 
-/// One decoded file: its audio, its integrated loudness and the gain that matches it (loudness.rs).
+/// One decoded file: its audio, its integrated loudness and the gain that matches it (wbs_fault_detectors::matched).
 struct Decoded {
     /// The decoded audio, interleaved stereo at SAMPLE_RATE.
     samples: Pcm,
@@ -107,8 +107,8 @@ struct Decoded {
 impl Decoded {
     /// Measures the decoded audio `samples`. Why: each file is measured once, by the thread that decodes it.
     fn measured(samples: Vec<f32>) -> Decoded {
-        let loudness = loudness::integrated_loudness(&samples, SAMPLE_RATE);
-        let match_gain_decibels = loudness::match_gain_decibels(&samples, loudness);
+        let loudness = integrated_loudness_of_stereo(&samples, SAMPLE_RATE);
+        let match_gain_decibels = match_gain_decibels(&samples, loudness);
         Decoded { samples: Pcm::Float(samples), loudness, match_gain_decibels }
     }
     /// Gives the same file with its audio as 16-bit integers. Why: the sample tracks then take half the memory.
@@ -182,7 +182,7 @@ struct State {
     /// True when the playlists have changes that SAVE did not keep.
     dirty: bool,
     carts: [[Cart; CARTS]; PLAYERS],
-    /// MATCH: each cart starts at the target loudness (loudness.rs). SAVE keeps it.
+    /// MATCH: each cart starts at the target loudness (wbs_fault_detectors::matched). SAVE keeps it.
     match_loudness: bool,
     error: String,
     /// True when the sample tracks were put in the empty places one time (`stock`). SAVE keeps it.

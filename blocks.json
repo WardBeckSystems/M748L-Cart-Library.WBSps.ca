@@ -8,7 +8,6 @@
    "source": [
     "rust/src/store.rs",
     "rust/src/decode.rs",
-    "rust/src/loudness.rs",
     "rust/src/lib.rs",
     "rust/src/api.rs"
    ],
