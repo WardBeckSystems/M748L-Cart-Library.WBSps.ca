@@ -4,7 +4,7 @@ Written from `blocks.json` by `tools/block_diagrams.py`; do not edit by hand. So
 
 ## M748L Cart Library (files and playlists)
 
-Read from: [rust/src/store.rs](rust/src/store.rs), [rust/src/decode.rs](rust/src/decode.rs), [rust/src/loudness.rs](rust/src/loudness.rs), [rust/src/lib.rs](rust/src/lib.rs), [rust/src/api.rs](rust/src/api.rs)
+Read from: [rust/src/store.rs](rust/src/store.rs), [rust/src/decode.rs](rust/src/decode.rs), [rust/src/lib.rs](rust/src/lib.rs), [rust/src/api.rs](rust/src/api.rs)
 
 ```mermaid
 flowchart LR

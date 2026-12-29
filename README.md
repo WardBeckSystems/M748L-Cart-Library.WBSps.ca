@@ -387,7 +387,7 @@ POST /api/laff   one of: {"press": key}  {"release": key}  {"speed": 50 … 200}
 | `rust/src/api.rs` | GET and POST /api/carts, and the devices list |
 | `rust/src/crowd.rs` | The AUDIENCE rack (`/api/crowd`) |
 | `rust/src/laff.rs` | The LAFF BOX (`/api/laff`) |
-| `rust/src/loudness.rs` | The loudness of each file, and the MATCH gain |
+| `wbs_fault_detectors::matched` (M458S-Signal-Presence) | The loudness of each file, and the MATCH gain (shared with the A/V player) |
 | `rust/src/decode.rs` | Decodes a file to 48 kHz stereo, and reads its length |
 | `rust/src/plugin.rs` | Plugs the rack into the Tap: routes, devices, signal path, parameters |
 | `rust/examples/use_it.rs` | A small program that uses the crate |
