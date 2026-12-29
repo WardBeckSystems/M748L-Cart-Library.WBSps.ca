@@ -1,7 +1,7 @@
 {
   "format": 1,
   "interfaceVersion": 1,
-  "path": "Cart-Library.WBSps.ca",
+  "path": "SUB MODULE - Cart-Library.WBSps.ca",
   "shell": {
     "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
     "commit": "db1b52c5c038396cba1c11b8185f8997b133ad0b"
