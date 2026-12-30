@@ -3,9 +3,10 @@
 # committed lock file and the toolchain of rust-toolchain.toml (WardBeckSystems/Ward-Beck-Audio-Tap#101).
 name: Tests
 
+# Runs at a release (a version tag) or by hand, never on an ordinary push (user, 2026-12-30: avoid GitHub CI).
 on:
   push:
-  pull_request:
+    tags: ['v*', 'plugin-v*']
   workflow_dispatch:
 
 permissions:

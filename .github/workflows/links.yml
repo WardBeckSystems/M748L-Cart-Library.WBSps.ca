@@ -4,11 +4,10 @@
 # runs from the XTM: node tools/module-test.mjs <this repo> (see TEST.md).
 name: Links
 
+# Runs at a release (a version tag) or by hand, never on an ordinary push (user, 2026-12-30: avoid GitHub CI).
 on:
   push:
-  pull_request:
-  schedule:
-    - cron: '23 6 * * 1'
+    tags: ['v*', 'plugin-v*']
   workflow_dispatch:
 
 permissions:
