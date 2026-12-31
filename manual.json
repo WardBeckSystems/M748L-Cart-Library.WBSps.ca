@@ -1,0 +1,64 @@
+{
+  "modules": [
+    {
+      "model": "M748L",
+      "name": "Cart Library",
+      "purpose": "The M748L makes the playlists for the PL400 cart players. Use it before the show to put your spots and jingles in order.",
+      "works": "The library is the folder Music/Carts on the computer of the Audio Tap. A playlist is a list of files from that folder. The first PL400 takes tracks 1 to 4, the second one tracks 5 to 8, and so on. Each window and each PL400 on this Tap sees the same playlist.",
+      "controls": [
+        {"name": "PLAYLIST screen", "does": "Shows the playlist in use. A click opens the list of all playlists. The name is green while a cart plays.", "match": ["[data-cl-pl-scr]"]},
+        {"name": "BACK and NEXT", "does": "Take the playlist before or the next one.", "match": ["[data-cl-step]"]},
+        {"name": "SAVE", "does": "Keeps your changes. The key is lit while there are changes that are not kept.", "match": ["[data-cl-save]"]},
+        {"name": "SAVE AS", "does": "Keeps a copy under a new name of 16 letters at most.", "match": ["[data-cl-save-as]"]},
+        {"name": "DELETE", "does": "Deletes the playlist. Push it two times within 3 s.", "match": ["[data-cl-delete]"]},
+        {"name": "MATCH", "does": "Starts each cart at −23 LUFS (Loudness Units relative to Full Scale). A gain upward stops when the peak reaches −1 dBTP. The files do not change.", "match": ["[data-cl-match]"]},
+        {"name": "LIBRARY", "does": "Lists the files of the folder, seven on a page. A click picks a file.", "match": [".cl-list"]},
+        {"name": "◀ and ▶ of the library", "does": "Go to the page before and to the next page.", "match": ["[data-cl-page^='lib:']"]},
+        {"name": "ADD", "does": "Puts the picked file at the end of the playlist.", "match": ["[data-cl-add]"]},
+        {"name": "RESCAN", "does": "Reads the folder again.", "match": ["[data-cl-rescan]"]},
+        {"name": "TRACKS", "does": "Lists the tracks of the playlist, seven on a page. A click picks a track.", "match": ["The playlist's tracks"]},
+        {"name": "◀ and ▶ of the tracks", "does": "Go to the page before and to the next page.", "match": ["[data-cl-page^='pl:']"]},
+        {"name": "UP and DOWN", "does": "Move the picked track one place.", "match": ["[data-cl-move]"]},
+        {"name": "REMOVE", "does": "Takes the picked track out of the playlist. The file stays in the folder.", "match": ["[data-cl-remove]"]}
+      ],
+      "tasks": [
+        {
+          "title": "make a playlist for a show",
+          "steps": [
+            "Copy the sound files into the folder Music/Carts.",
+            "Push RESCAN.",
+            "Push SAVE AS and type the name of the show.",
+            "Pick a file in LIBRARY and push ADD.",
+            "Do this again for each file.",
+            "Push SAVE."
+          ],
+          "result": "The PL400 players have the tracks, four on each module."
+        },
+        {
+          "title": "change the order",
+          "steps": [
+            "Pick the track in TRACKS.",
+            "Push UP or DOWN until it has the right place.",
+            "Push SAVE."
+          ],
+          "result": "The keys of the PL400 have the new order."
+        },
+        {
+          "title": "give all carts the same loudness",
+          "steps": [
+            "Push MATCH until it is lit.",
+            "Start two different carts on a PL400.",
+            "Compare them at the loudness meter."
+          ],
+          "result": "The carts start at about the same loudness."
+        }
+      ],
+      "faults": [
+        {"sign": "A new file is not in LIBRARY.", "cause": "The Tap did not read the folder again, or the format is not known.", "remedy": "Push RESCAN. Use WAVE, AIFF, FLAC, MP3, AAC or Ogg files."},
+        {"sign": "A quiet cart stays below −23 LUFS with MATCH in.", "cause": "Its peaks reach −1 dBTP first, so the gain stops there.", "remedy": "Reduce the peaks of the file in an editor, then push RESCAN."},
+        {"sign": "A push on DELETE does nothing.", "cause": "The second push came after 3 s.", "remedy": "Push DELETE two times quickly."},
+        {"sign": "The screen shows NO TAP.", "cause": "The Audio Tap does not run on this computer.", "remedy": "Start the Ward-Beck Audio Tap."}
+      ]
+    }
+  ]
+}

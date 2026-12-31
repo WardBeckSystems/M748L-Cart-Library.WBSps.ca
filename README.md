@@ -97,6 +97,77 @@ bucket in the Audio Tap.
 - The user asked for it (user, 2026-12-06: "I would like a library module manager", "this handles the save and the
   playlists all in the dot matrix style").
 
+## Manual
+
+<!-- made:manual -->
+The same manual is in the console: put the pointer on the module and press **?**.
+
+### M748L Cart Library
+
+#### What it is for
+
+The M748L makes the playlists for the PL400 cart players. Use it before the show to put your spots and jingles in order.
+
+#### How it works
+
+The library is the folder Music/Carts on the computer of the Audio Tap. A playlist is a list of files from that folder. The first PL400 takes tracks 1 to 4, the second one tracks 5 to 8, and so on. Each window and each PL400 on this Tap sees the same playlist.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **PLAYLIST screen** | Shows the playlist in use. A click opens the list of all playlists. The name is green while a cart plays. |
+| 2 | **BACK and NEXT** | Take the playlist before or the next one. |
+| 3 | **SAVE** | Keeps your changes. The key is lit while there are changes that are not kept. |
+| 4 | **SAVE AS** | Keeps a copy under a new name of 16 letters at most. |
+| 5 | **DELETE** | Deletes the playlist. Push it two times within 3 s. |
+| 6 | **MATCH** | Starts each cart at −23 LUFS (Loudness Units relative to Full Scale). A gain upward stops when the peak reaches −1 dBTP. The files do not change. |
+| 7 | **LIBRARY** | Lists the files of the folder, seven on a page. A click picks a file. |
+| 8 | **◀ and ▶ of the library** | Go to the page before and to the next page. |
+| 9 | **ADD** | Puts the picked file at the end of the playlist. |
+| 10 | **RESCAN** | Reads the folder again. |
+| 11 | **TRACKS** | Lists the tracks of the playlist, seven on a page. A click picks a track. |
+| 12 | **◀ and ▶ of the tracks** | Go to the page before and to the next page. |
+| 13 | **UP and DOWN** | Move the picked track one place. |
+| 14 | **REMOVE** | Takes the picked track out of the playlist. The file stays in the folder. |
+
+#### How to make a playlist for a show
+
+1. Copy the sound files into the folder Music/Carts.
+2. Push RESCAN.
+3. Push SAVE AS and type the name of the show.
+4. Pick a file in LIBRARY and push ADD.
+5. Do this again for each file.
+6. Push SAVE.
+
+**Result:** The PL400 players have the tracks, four on each module.
+
+#### How to change the order
+
+1. Pick the track in TRACKS.
+2. Push UP or DOWN until it has the right place.
+3. Push SAVE.
+
+**Result:** The keys of the PL400 have the new order.
+
+#### How to give all carts the same loudness
+
+1. Push MATCH until it is lit.
+2. Start two different carts on a PL400.
+3. Compare them at the loudness meter.
+
+**Result:** The carts start at about the same loudness.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| A new file is not in LIBRARY. | The Tap did not read the folder again, or the format is not known. | Push RESCAN. Use WAVE, AIFF, FLAC, MP3, AAC or Ogg files. |
+| A quiet cart stays below −23 LUFS with MATCH in. | Its peaks reach −1 dBTP first, so the gain stops there. | Reduce the peaks of the file in an editor, then push RESCAN. |
+| A push on DELETE does nothing. | The second push came after 3 s. | Push DELETE two times quickly. |
+| The screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+<!-- /made:manual -->
+
 ## Front
 
 <!-- made:front -->
