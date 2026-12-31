@@ -4,7 +4,7 @@
 //! Why a separate file: the API reads and changes the state, but does not play audio or touch the disk itself.
 //! Used by: lib.rs (re-exports `status`, `post`, `devices`), plugin.rs.
 
-use crate::player::{lay, STARTED};
+use crate::player::{drop_changed, lay, stamps, STARTED};
 use crate::store::{save, scan};
 use crate::{flow_id, state, State, CARTS, PLAYERS, SAMPLES_PER_SECOND, STATE};
 use serde_json::{json, Map, Value};
@@ -34,15 +34,16 @@ pub fn status() -> Value {
                 .map(|cart| {
                     let cart_state = &state.carts[player][cart];
                     let seconds = cart_state.audio.as_ref().map(|audio| audio.samples.frames() as f64 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
+                    let levels = cart_state.audio.as_ref().and_then(|audio| audio.levels.get()?.as_ref().ok());
                     json!({
                         "track": cart_state.track, "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
                         "secs": seconds, "pos_s": cart_state.position as f64 / SAMPLES_PER_SECOND as f64, "playing": cart_state.playing, "loop": playlist.loops[player][cart],
                         "ready": cart_state.audio.is_some(), "error": cart_state.error,
-                        "lufs": cart_state.audio.as_ref().and_then(|audio| audio.loudness), "match_db": cart_state.audio.as_ref().map(|audio| audio.match_gain_decibels),
+                        "lufs": levels.map(|levels| levels.loudness), "true_peak_dbtp": levels.map(|levels| levels.true_peak), "matching": state.matching(player, cart).describe(),
                     })
                 })
                 .collect();
-            json!({"flow": flow_id(player), "offset": playlist.offsets[player], "carts": carts})
+            json!({"flow": flow_id(player), "offset": playlist.offsets[player], "compare": state.compare[player], "carts": carts})
         })
         .collect();
     json!({
@@ -127,6 +128,12 @@ fn in_library(state: &State, track: &str) -> bool {
     state.library.iter().any(|item| item.path == track) || wbs_samples::tracks().iter().any(|sample| sample.path == track)
 }
 
+/// Reads the number of a PL400 and checks its range. Why: the screw and COMPARE name a module this way.
+fn player_of(value: &Value) -> Result<usize, String> {
+    let player = value.as_u64().ok_or("a module")? as usize;
+    if player < PLAYERS { Ok(player) } else { Err(format!("no PL400 {player}")) }
+}
+
 /// Reads a `[module, cart]` pair and checks its range. Why: play, loop and assign name a cart this way.
 fn player_and_cart(value: &Value) -> Result<(usize, usize), String> {
     let pair = value.as_array().filter(|array| array.len() == 2).ok_or("[module, cart]")?;
@@ -171,17 +178,12 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             };
             state.dirty = true;
         }
+        if let Some(value) = body.get("compare") {
+            state.push_compare(player_of(value)?);
+        }
         if let Some(value) = body.get("play") {
             let (player, cart) = player_and_cart(value)?;
-            let matched = state.match_loudness;
-            let cart_state = &mut state.carts[player][cart];
-            if cart_state.track.is_empty() {
-                return Err("an empty cart: pick a track on its screen".into());
-            }
-            // The first push plays from the start. The next push stops.
-            cart_state.playing = !cart_state.playing;
-            cart_state.matched = matched;
-            cart_state.position = 0;
+            state.push_play(player, cart)?;
         }
         if let Some(value) = body.get("loop") {
             let (player, cart) = player_and_cart(value)?;
@@ -189,10 +191,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             *loop_key = !*loop_key;
         }
         if let Some(value) = body.get("screw") {
-            let player = value.as_u64().ok_or("screw: a module")? as usize;
-            if player >= PLAYERS {
-                return Err(format!("no PL400 {player}"));
-            }
+            let player = player_of(value)?;
             let track_count = state.playlist().tracks.len();
             let playlist = state.editable_playlist();
             playlist.offsets[player] += CARTS;
@@ -280,10 +279,12 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             save(&mut state)?;
         }
         if body.get("rescan").and_then(Value::as_bool) == Some(true) {
-            let directory = state.directory.clone();
+            let (directory, tracks) = (state.directory.clone(), state.carts.iter().flatten().map(|cart| cart.track.clone()).filter(|track| !track.is_empty()).collect());
             drop(state);
-            let library = scan(&directory); // Outside the lock, because it opens each file.
+            // outside the lock, because these read the disk
+            let (library, files) = (scan(&directory), stamps(&directory, tracks));
             let mut state = crate::state();
+            drop_changed(&mut state, &files);
             state.library = library;
             lay(&mut state);
         }
@@ -301,6 +302,14 @@ mod tests {
         assert_eq!(ask(json!(true)).unwrap()["match"], true);
         assert_eq!(ask(json!("toggle")).unwrap()["match"], false);
         assert!(ask(json!("yes")).is_err());
+    }
+
+    #[test]
+    fn compare_is_a_key_of_each_player() {
+        let ask = |value: Value| post(json!({"compare": value}).as_object().unwrap());
+        assert_eq!(ask(json!(3)).unwrap()["modules"][3]["compare"], true);
+        assert_eq!(ask(json!(3)).unwrap()["modules"][3]["compare"], false);
+        assert!(ask(json!(PLAYERS)).is_err());
     }
 
     #[test]

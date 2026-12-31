@@ -144,7 +144,8 @@ The sample tracks (`SHLOCK/`) come from the internet into the memory of the Tap 
 
 | Group | What it does |
 |---|---|
-| MATCH | A latch key in the PLAYLIST group: **loudness-matched playout**. While it is on, a push of a cart key plays the file at -23 LUFS (Loudness Units relative to Full Scale; ITU-R BS.1770, the EBU R 128 target), measured once when the file is decoded. A boost never takes the sample peak over -1 dBFS (it is not a true-peak limiter). A sound that already plays keeps its level. A file shorter than 0.4 s keeps its level. SAVE keeps the key. |
+| MATCH | A latch key in the PLAYLIST group: **loudness-matched playout**. While it is on, a push of a cart key plays the file at -23 LUFS (Loudness Units relative to Full Scale; ITU-R BS.1770, the EBU R 128 target). The file is measured once, after it is decoded. A gain upward stops where the true peak reaches -1 dBTP (decibels true peak); there is no limiter, so such a file plays under -23 LUFS and its cart shows PEAK. A file that is not measured (not yet, shorter than 0.4 s, or silent) plays at its own level and its cart shows NOT MEASURED. A sound that already plays keeps its level. SAVE keeps the key. **No file is changed**: the gain is applied while the cart plays. |
+| COMPARE | A key of each PL400, for candidates of one sound. One of its carts plays at a time, and with MATCH on all of them play at the loudness that each can reach under the true peak. It is off at each start of the Tap. |
 | PLAYLIST | The playlist on a red screen. A click shows the list of playlists. BACK / NEXT step through them. **SAVE** keeps each playlist (on while some changes are not kept). **SAVE AS** names a copy on the dot keyboard. **DELETE**, pushed two times in 3 s, removes the playlist. |
 | LIBRARY | The files in the library folder, one red line each. The picked file is green. ◀ ▶ change the page. **ADD** puts the picked file at the end of the playlist. **RESCAN** reads the folder again. |
 | TRACKS | The playlist in order, with its place before each name: PL400 #1 plays 1-4, #2 plays 5-8 … ◀ ▶ change the page. **UP** / **DOWN** move the picked track. **REMOVE** takes it out. |
@@ -187,11 +188,12 @@ The Tap answers on `http://localhost:8467`. The answers below are from a Tap wit
 
 ```
 GET  /api/carts  {running, dir, library: [{path, name, secs}], playlists: [name], current, dirty, tracks: [path],
-                  modules: [{flow, offset, carts: [{track, name, secs, pos_s, playing, loop, ready, lufs, match_db, error}]}], match, error}
+                  modules: [{flow, offset, compare, carts: [{track, name, secs, pos_s, playing, loop, ready, lufs, true_peak_dbtp,
+                  matching: {state, gain_db, plays_at_lufs, held_by_peak, reason}, error}]}], match, error}
 POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}
                  {"select": name}  {"save": true}  {"save_as": name}  {"delete": name}  {"rescan": true}
                  {"add": path}  {"remove": i}  {"move": [i, -1 | 1]}
-                 {"match": true | false | "toggle"}
+                 {"match": true | false | "toggle"}  {"compare": m}
 ```
 
 `m` is the PL400 (0 … 3), `c` is the cart (0 … 3). Each POST answers with the new state.
@@ -199,7 +201,7 @@ POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": 
 There are four PL400 players. The captured examples and tables above that show eight players are older.
 
 The registry parameters (IS-07, IS-12, the API card, LOGIC): `carts/<n>/screw`, and for each cart
-`carts/<n>/<c>/playing`, `play`, `loop`, `loop/toggle` and `track`; and `carts/match` with `carts/match/toggle`.
+`carts/<n>/<c>/playing`, `play`, `loop`, `loop/toggle`, `matching` and `track`; `carts/<n>/compare` with `carts/<n>/compare/toggle`; and `carts/match` with `carts/match/toggle`.
 
 ## Parameters
 
@@ -387,7 +389,7 @@ POST /api/laff   one of: {"press": key}  {"release": key}  {"speed": 50 … 200}
 | `rust/src/api.rs` | GET and POST /api/carts, and the devices list |
 | `rust/src/crowd.rs` | The AUDIENCE rack (`/api/crowd`) |
 | `rust/src/laff.rs` | The LAFF BOX (`/api/laff`) |
-| `wbs_fault_detectors::matched` (M458S-Signal-Presence) | The loudness of each file, and the MATCH gain (shared with the A/V player) |
+| `wbs_fault_detectors::matched` (M458S-Signal-Presence) | The loudness and the true peak of each file, and the MATCH gain (shared with the A/V player) |
 | `rust/src/decode.rs` | Decodes a file to 48 kHz stereo, and reads its length |
 | `rust/src/plugin.rs` | Plugs the rack into the Tap: routes, devices, signal path, parameters |
 | `rust/examples/use_it.rs` | A small program that uses the crate |

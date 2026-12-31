@@ -5,7 +5,7 @@
 //! state only in memory.
 //! Used by: lib.rs (`state`, `library_dir`), api.rs (`save`, `scan`).
 
-use crate::{decode, LibraryItem, Playlist, State, CARTS, PLAYERS};
+use crate::{decode, LibraryItem, Playlist, Stamp, State, CARTS, PLAYERS};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,11 @@ pub fn library_directory() -> PathBuf {
 /// Gives the path of carts.json, next to the log of the Tap. Why: the playlists stay with the other Tap state.
 fn save_path() -> PathBuf {
     wbs_log::log_path().with_file_name("carts.json")
+}
+
+/// Gives the size and the time of the last change of the file at `path`. None: there is no such file.
+pub(crate) fn stamp(path: &Path) -> Option<Stamp> {
+    std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file).map(|metadata| (metadata.len(), metadata.modified().ok()))
 }
 
 /// Lists each audio file in `directory` and its subfolders, sorted by path (case ignored). Makes `directory` if it is not there.
@@ -86,7 +91,7 @@ pub(crate) fn load() -> State {
     let current = saved.get("current").and_then(Value::as_str).filter(|current| playlists.contains_key(*current)).map(String::from).unwrap_or_else(|| playlists.keys().next().cloned().unwrap_or_default());
     let match_loudness = saved.get("match").and_then(Value::as_bool).unwrap_or(false);
     let stocked = saved.get("stocked").and_then(Value::as_bool).unwrap_or(false);
-    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, error: String::new(), stocked }
+    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, compare: Default::default(), error: String::new(), stocked }
 }
 
 /// Writes the current playlist name, all the playlists and MATCH to carts.json, and clears `dirty`.
@@ -115,6 +120,6 @@ impl State {
     pub(crate) fn empty() -> State {
         let mut playlists = BTreeMap::new();
         playlists.insert("CARTS 1".to_string(), Playlist::laid(Vec::new()));
-        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, error: String::new(), stocked: false }
+        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, compare: Default::default(), error: String::new(), stocked: false }
     }
 }

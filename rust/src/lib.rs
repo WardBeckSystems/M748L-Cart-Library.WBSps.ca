@@ -17,28 +17,32 @@
 //!   AES67 transmitter (aes67 on_demand).
 //! - A push of a cart key plays the cart from the start. A second push stops it. At its end, the cart stops, or starts
 //!   again while its LOOP is latched.
-//! - When a cart takes a file, a thread decodes the whole file into memory (decode.rs), outside the write loop, and
-//!   measures its loudness (wbs_fault_detectors::matched).
-//! - While MATCH is on, a push of a cart key plays the file at -23 LUFS (Loudness Units relative to Full Scale), with its
-//!   sample peak held at or under -1 dBFS (decibels relative to full scale). A sound that plays keeps its level.
+//! - When a cart takes a file, a thread decodes the whole file into memory (decode.rs), outside the write loop. The cart
+//!   can then play, and the thread measures its loudness and true peak (wbs_fault_detectors::matched).
+//! - While MATCH is on, a push of a cart key plays the file at -23 LUFS (Loudness Units relative to Full Scale). A gain
+//!   upward stops at a true peak of -1 decibel. A file that is not measured plays as it is, and says
+//!   so. A sound that plays keeps its level. The gain is never written to a file (matching.rs).
+//! - COMPARE of a PL400 is for candidates of one sound: one cart plays at a time, all at one loudness.
 //!
 //! ```text
 //! GET  /api/carts  {`dir`, library: [{path, name, `secs`}], playlists: [name], current, dirty, tracks: [path],
-//!                   modules: [{flow, offset, carts: [{track, name, `secs`, `pos_s`, playing, loop, ready,
-//!                   `lufs`, `match_db`, error}]}], match, error}
+//!                   modules: [{flow, offset, compare, carts: [{track, name, `secs`, `pos_s`, playing, loop, ready,
+//!                   `lufs`, `true_peak_dbtp`, matching: {state: "off" | "not measured" | "matched", `gain_db`,
+//!                   `plays_at_lufs`, `held_by_peak`, reason}, error}]}], match, error}
 //! POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}
 //!                  {"select": name}  {"save": true}  {"save_as": name}  {"delete": name}  {"rescan": true}
 //!                  {"add": path}  {"remove": i}  {"move": [i, -1 | 1]}
-//!                  {"match": true | false | "toggle"}
+//!                  {"match": true | false | "toggle"}   {"compare": m} (on / off)
 //! ```
 //!
 //! Files: this file holds the shared state. store.rs reads the library and keeps the playlists. player.rs loads the
-//! carts and writes the flows. api.rs answers /api/carts and lists the devices. plugin.rs plugs it all into the Tap.
+//! carts and writes the flows. matching.rs sets the gain of each play. api.rs answers /api/carts and lists the devices. plugin.rs plugs it all into the Tap.
 
 mod api;
 mod crowd;
 mod decode;
 mod laff;
+mod matching;
 mod player;
 mod plugin;
 mod store;
@@ -48,7 +52,7 @@ pub use plugin::plug;
 pub use store::library_directory;
 
 use std::collections::BTreeMap;
-use wbs_fault_detectors::matched::{integrated_loudness_of_stereo, match_gain_decibels};
+use wbs_fault_detectors::matched::Levels;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -94,30 +98,18 @@ impl Playlist {
     }
 }
 
-/// One decoded file: its audio, its integrated loudness and the gain that matches it (wbs_fault_detectors::matched).
+/// The size and the time of the last change of a file. Why: RESCAN finds the files that changed since they were loaded.
+type Stamp = (u64, Option<std::time::SystemTime>);
+
+/// One decoded file: its audio and what was measured of it.
 struct Decoded {
     /// The decoded audio, interleaved stereo at SAMPLE_RATE.
     samples: Pcm,
-    /// The integrated loudness, LUFS (Loudness Units relative to Full Scale); None for a very short or silent file.
-    loudness: Option<f64>,
-    /// The gain to the target loudness, decibels.
-    match_gain_decibels: f64,
-}
-
-impl Decoded {
-    /// Measures the decoded audio `samples`. Why: each file is measured once, by the thread that decodes it.
-    fn measured(samples: Vec<f32>) -> Decoded {
-        let loudness = integrated_loudness_of_stereo(&samples, SAMPLE_RATE);
-        let match_gain_decibels = match_gain_decibels(&samples, loudness);
-        Decoded { samples: Pcm::Float(samples), loudness, match_gain_decibels }
-    }
-    /// Gives the same file with its audio as 16-bit integers. Why: the sample tracks then take half the memory.
-    fn compacted(mut self) -> Decoded {
-        if let Pcm::Float(samples) = &self.samples {
-            self.samples = Pcm::short(samples);
-        }
-        self
-    }
+    /// The file as it was when it was read. None: a sample track, which is no file.
+    stamp: Option<Stamp>,
+    /// The loudness and the true peak of `samples`, or why there are none. Empty until the thread that decoded the file
+    /// has measured it. They are of the audio in memory, so they stay right when the file on the disk changes.
+    levels: OnceLock<Result<Levels, &'static str>>,
 }
 
 /// One cart: its track, its decoded audio (when ready), its play position, its state and its last error.
@@ -128,8 +120,8 @@ struct Cart {
     track: String,
     /// The decoded file. None until the decoder is done.
     audio: Option<Arc<Decoded>>,
-    /// True when this play is loudness matched: MATCH as it was at the push of the key, so that a sound never steps in level.
-    matched: bool,
+    /// What MATCH does to this play, set at the push of the key, so that a sound never steps in level.
+    matching: matching::Matching,
     /// The play position, in frames.
     position: usize,
     playing: bool,
@@ -184,6 +176,8 @@ struct State {
     carts: [[Cart; CARTS]; PLAYERS],
     /// MATCH: each cart starts at the target loudness (wbs_fault_detectors::matched). SAVE keeps it.
     match_loudness: bool,
+    /// COMPARE of each PL400: its carts play one at a time and at one loudness. It is off at each start of the Tap.
+    compare: [bool; PLAYERS],
     error: String,
     /// True when the sample tracks were put in the empty places one time (`stock`). SAVE keeps it.
     stocked: bool,
