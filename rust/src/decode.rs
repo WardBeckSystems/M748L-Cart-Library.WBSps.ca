@@ -2,12 +2,13 @@
 //! Decodes a cart file into 48 kilohertz stereo (symphonia: WAV (Waveform Audio File Format), AIFF (Audio Interchange File Format),
 //! FLAC (Free Lossless Audio Codec), MP3 (MPEG-1 Audio Layer III), AAC (Advanced Audio Coding) / M4A (MPEG-4 Audio),
 //! ALAC (Apple Lossless Audio Codec), Ogg Vorbis), and reads
-//! its length without a decode (for the list of the library).
+//! its length without a decode (for the list of the library). wbs-wave reads the WAVE files that symphonia cannot: RF64
+//! and BW64 (more than 4 gigabytes) and more than 26 channels, as SPROCKETS records them.
 //!
 //! Why a separate file: the codecs are one job, and only this file uses symphonia. Used by: store.rs, player.rs.
 
 use std::fs::File;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 use std::path::Path;
 use std::sync::Arc;
 use symphonia::core::audio::SampleBuffer;
@@ -44,6 +45,9 @@ fn probe(source: Box<dyn MediaSource>, path: &Path) -> Result<Box<dyn FormatRead
 ///
 /// Why: the library lists the length of each file without a full decode.
 pub fn seconds(path: &Path) -> f64 {
+    if let Ok(Some(wave)) = wbs_wave::open_file(path) {
+        return wave.seconds();
+    }
     let Ok(format) = open(path) else { return 0.0 };
     let Some(track) = format.default_track() else { return 0.0 };
     let parameters = &track.codec_params;
@@ -58,7 +62,31 @@ pub fn seconds(path: &Path) -> f64 {
 ///
 /// Why: a cart plays from memory, so that the write loop never waits for the disk.
 pub fn decode(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
-    decode_reader(open(path)?, path, rate)
+    match wbs_wave::open_file(path)? {
+        Some(wave) => decode_wave(wave, path, rate),
+        None => decode_reader(open(path)?, path, rate),
+    }
+}
+
+/// Reads all the audio of a WAVE file that symphonia cannot read.
+fn decode_wave<Source: Read>(mut wave: wbs_wave::Wave<Source>, path: &Path, rate: u32) -> Result<Vec<f32>, String> {
+    let (channel_count, source_rate) = (wave.channel_count(), wave.sample_rate());
+    let mut out: Vec<f32> = Vec::new();
+    loop {
+        let samples = wave.read().map_err(|error| format!("{}: {error}", path.display()))?;
+        if samples.is_empty() {
+            break;
+        }
+        add_stereo(&mut out, samples, channel_count);
+    }
+    Ok(if source_rate == rate { out } else { resample(&out, source_rate, rate) })
+}
+
+/// Adds the first two channels of `samples` to `out`. Mono goes to both sides.
+fn add_stereo(out: &mut Vec<f32>, samples: &[f32], channel_count: usize) {
+    for frame in samples.chunks_exact(channel_count) {
+        out.extend([frame[0], frame[usize::from(channel_count > 1)]]);
+    }
 }
 
 /// Decodes a file that is in memory (a sample track), as `decode` does.
@@ -107,12 +135,7 @@ fn decode_reader(mut format: Box<dyn FormatReader>, path: &Path, rate: u32) -> R
             *samples = SampleBuffer::new(audio.capacity() as u64, specification);
         }
         samples.copy_interleaved_ref(audio);
-        for frame in samples.samples().chunks(channel_count) {
-            let left = frame[0];
-            let right = if channel_count > 1 { frame[1] } else { left };
-            out.push(left);
-            out.push(right);
-        }
+        add_stereo(&mut out, samples.samples(), channel_count);
     }
     Ok(if source_rate == rate { out } else { resample(&out, source_rate, rate) })
 }
@@ -146,5 +169,33 @@ mod tests {
     fn resamples_to_length() {
         let input = vec![0.0f32; 44_100 * 2];
         assert_eq!(super::resample(&input, 44_100, 48_000).len(), 48_000 * 2);
+    }
+
+    /// Makes a 16-bit RF64 file: channel c holds the value (c + 1) × 256 on every frame.
+    fn long_wave(channel_count: u16, frame_count: u32) -> Vec<u8> {
+        let size = u64::from(frame_count) * u64::from(channel_count) * 2;
+        let mut file = b"RF64\xff\xff\xff\xffWAVEds64\x1c\0\0\0".to_vec();
+        [size + 72, size, u64::from(frame_count)].iter().for_each(|number| file.extend(number.to_le_bytes()));
+        file.extend(b"\0\0\0\0fmt \x10\0\0\0\x01\0");
+        file.extend(channel_count.to_le_bytes());
+        file.extend(48_000u32.to_le_bytes());
+        file.extend((96_000 * u32::from(channel_count)).to_le_bytes());
+        file.extend((channel_count * 2).to_le_bytes());
+        file.extend(b"\x10\0data\xff\xff\xff\xff");
+        (0..frame_count).for_each(|_| (1..=channel_count).for_each(|channel| file.extend((channel * 256).to_le_bytes())));
+        file
+    }
+
+    /// Why: SPROCKETS makes such a file of a recording above 4 gigabytes, with 50 tracks or more.
+    #[test]
+    fn an_rf64_file_plays() {
+        let path = std::env::temp_dir().join(format!("wbs-carts-long-{}.wav", std::process::id()));
+        for (channel_count, right) in [(1, 1.0), (2, 2.0), (64, 2.0)] {
+            std::fs::write(&path, long_wave(channel_count, 4800)).unwrap();
+            assert_eq!(super::seconds(&path), 0.1);
+            let audio = super::decode(&path, 48_000).unwrap();
+            assert_eq!((audio.len(), audio[9598], audio[9599]), (9600, 1.0 / 128.0, right / 128.0), "{channel_count} channels");
+        }
+        let _ = std::fs::remove_file(&path);
     }
 }
