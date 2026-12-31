@@ -20,7 +20,7 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 | Check | What it checks |
 |---|---|
 | Links | Each link in the Markdown and HTML of this repo goes to a file that git tracks, and each `#anchor` goes to a heading. |
-| `cargo test -p wbs-carts` (in the checkout of the Audio Tap) | A playlist puts four tracks on each PL400. The flow ids. The devices list (the library and four players). The signal path of a PL400 flow. The AUDIENCE sweet file and laugh end. The LAFF BOX keys and clutch. Each registry parameter reads a value, and each set body parses. The resampler gives the right length. A sine reads its level and is brought to -23 LUFS; a boost stops at -1 dBFS; MATCH is set and toggled. |
+| `cargo test -p wbs-carts` (in the checkout of the Audio Tap) | A playlist puts four tracks on each PL400. The flow ids. The devices list (the library and four players). The signal path of a PL400 flow. The AUDIENCE sweet file and laugh end. The LAFF BOX keys and clutch. Each registry parameter reads a value, and each set body parses. The resampler gives the right length. A sine reads its level and is brought to -23 LUFS; a boost stops at -1 dBTP; MATCH and COMPARE are set and toggled. Two files of different loudness come out equally loud, and the files stay as they were. A file that is not measured, or that changed, never gets an old gain. A matched play takes no memory on the audio thread. |
 | The XTM, headless, on PLAYOUT → CARTS | The model number M748L shows. One `.cl-mod`, two `.cl-list`, one `.cl-pl`. No part is outside its module. No script error. |
 | `GET /api/carts` (only when the Tap answers on :8467) | Status 200, JSON with the keys `library`, `playlists`, `tracks` and `dirty` |
 

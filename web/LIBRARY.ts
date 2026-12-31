@@ -6,7 +6,7 @@
  *   PLAYLIST   The playlist that the PL400s play, on a red screen. A click shows the list of playlists. BACK / NEXT
  *              step through them. SAVE keeps each playlist in the TAP (on while some changes are not kept). SAVE AS
  *              names a copy on the dot keyboard and plays it. DELETE, pushed two times, removes the playlist. MATCH makes
- *              each cart start at the same loudness (the Tap measures each file, ITU-R BS.1770).
+ *              each cart start at the same loudness (the Tap measures each file, ITU-R BS.1770). The PL400s show each gain.
  *   LIBRARY    The files in the library folder (~/Music/Carts on the computer of the TAP), one red line each. The
  *              picked file is green. ◀ ▶ change the page. ADD puts the picked file at the end of the playlist. RESCAN
  *              reads the folder again.
@@ -84,7 +84,7 @@ function playlistGroup(): string {
   const state = carts.state, armed = Date.now() - ui.deleteArmed < 3000;
   const matching = state.match === true;
   const matchTitle = state.match === undefined && carts.online ? 'MATCH: this Audio Tap has no loudness matching: install a newer one'
-    : `MATCH: each cart starts at -23 LUFS (Loudness Units relative to Full Scale), its peak at or under -1 dBFS (lit: on)`;
+    : `MATCH: each cart starts at -23 LUFS (Loudness Units relative to Full Scale), a gain upward stops at a true peak of -1 dBTP; no file is changed (lit: on)`;
   return `<div class="wbs-mod-grp cl-pl" data-title="PLAYLIST">
       <span class="dm-name cl-pl-scr" role="button" tabindex="0" aria-haspopup="listbox" data-cl-pl-scr aria-label="${escapeMarkup(`Playlist ${state.current}: the list`)}" title="${escapeMarkup(`${state.current}: ${state.tracks.length} tracks${state.dirty ? ' · changes not saved' : ''}`)}"></span>
       <div class="wbs-keys" style="--wbs-keys:6">${key('BACK', 'data-cl-step="-1"', 'The playlist before', false, state.playlists.length > 1)}${key('NEXT', 'data-cl-step="1"', 'The next playlist', false, state.playlists.length > 1)}${key('SAVE', 'data-cl-save', state.dirty ? 'SAVE: keep the changes (lit: not kept yet)' : 'SAVE: every playlist kept', state.dirty)}${key('SAVE AS', 'data-cl-save-as', 'SAVE AS: a copy under a new name')}${key('DELETE', 'data-cl-delete', armed ? 'Press again to throw this playlist away' : 'DELETE: press twice', armed, state.playlists.length > 1)}${key('MATCH', 'data-cl-match', matchTitle, matching, state.match !== undefined)}</div>

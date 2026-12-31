@@ -99,8 +99,8 @@ fn hop_of(state: &crate::State, player: usize) -> wbs_plugin::path::Hop {
         .step(format!("PL400 #{player_number} cart player: its four carts summed ({held}), files off the cart library, stereo 48 kHz"))
 }
 
-/// Gives the parameters of the CARTS rack for the registry (`wbs_plugin::params`): for each PL400, its screw and its four
-/// carts (carts/<n>/<c>/…: PLAYING and LOOP, and the keys that change them).
+/// Gives the parameters of the CARTS rack for the registry (`wbs_plugin::params`): for each PL400, its screw, its COMPARE
+/// and its four carts (carts/<n>/<c>/…: PLAYING, LOOP and MATCHING, and the keys that change them).
 ///
 /// Why: IS-07, IS-12, the API (Application Programming Interface) card and LOGIC read and set the rack through these
 /// parameters.
@@ -114,12 +114,15 @@ pub fn parameters() -> Vec<wbs_plugin::params::Parameter> {
     for player in 0..crate::PLAYERS {
         let (path, label) = (format!("carts/{}", player + 1), format!("PL400 {}", player + 1));
         parameters.push(Parameter::action(PLUGIN, format!("{path}/screw"), format!("{label} · NEXT 4")).write(ENDPOINT, format!(r#"{{"screw": {player}}}"#)));
+        parameters.push(Parameter::boolean(PLUGIN, format!("{path}/compare"), format!("{label} · COMPARE")).read(ENDPOINT, format!("/modules/{player}/compare")));
+        parameters.push(Parameter::action(PLUGIN, format!("{path}/compare/toggle"), format!("{label} · COMPARE KEY")).write(ENDPOINT, format!(r#"{{"compare": {player}}}"#)));
         for cart in 0..crate::CARTS {
             let (cart_path, cart_label, pointer) = (format!("{path}/{}", cart + 1), format!("{label} CART {}", cart + 1), format!("/modules/{player}/carts/{cart}"));
             parameters.push(Parameter::boolean(PLUGIN, format!("{cart_path}/playing"), format!("{cart_label} · PLAYING")).read(ENDPOINT, format!("{pointer}/playing")));
             parameters.push(Parameter::action(PLUGIN, format!("{cart_path}/play"), format!("{cart_label} · PLAY / STOP")).write(ENDPOINT, format!(r#"{{"play": [{player}, {cart}]}}"#)).on_air());
             parameters.push(Parameter::boolean(PLUGIN, format!("{cart_path}/loop"), format!("{cart_label} · LOOP")).read(ENDPOINT, format!("{pointer}/loop")));
             parameters.push(Parameter::action(PLUGIN, format!("{cart_path}/loop/toggle"), format!("{cart_label} · LOOP KEY")).write(ENDPOINT, format!(r#"{{"loop": [{player}, {cart}]}}"#)));
+            parameters.push(Parameter::text(PLUGIN, format!("{cart_path}/matching"), format!("{cart_label} · MATCHING")).read(ENDPOINT, format!("{pointer}/matching/state")));
             parameters.push(Parameter::text(PLUGIN, format!("{cart_path}/track"), format!("{cart_label} · TRACK")).read(ENDPOINT, format!("{pointer}/name")));
         }
     }

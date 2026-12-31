@@ -30,7 +30,7 @@ flowchart LR
 | PLAYLIST | control | Track of each cart; the screw steps a module four places on | `carts/N/N/track` `carts/N/screw` |
 | DECODE | processor | To stereo (mono doubled, further channels dropped), kept in memory | – |
 | RESAMPLE | processor | To 48 kHz by linear interpolation | – |
-| LOUDNESS MEASURE | detector | Weighted integrated loudness; match gain to -23 LUFS (Loudness Units relative to Full Scale), sample peak no higher than -1 dBFS | – |
+| LOUDNESS MEASURE | detector | Weighted integrated loudness; true peak; match gain to -23 LUFS (Loudness Units relative to Full Scale), a gain upward stops at -1 dBTP (decibels true peak) | – |
 
 ## PL400 Cart players (four modules of four carts)
 
@@ -53,7 +53,7 @@ flowchart LR
 |---|---|---|---|
 | PLAY KEYS | generator | Push plays from the start, next push stops; no fade | `carts/N/N/play` `carts/N/N/playing` |
 | LOOP | switch | Starts the file again at its end, else stops | `carts/N/N/loop` `carts/N/N/loop/toggle` |
-| MATCH GAIN | gain | With MATCH on at the push, the file's match gain; else unity | – |
+| MATCH GAIN | gain | With MATCH on at the push, the file's match gain; unity with MATCH off or a file that is not measured. COMPARE: one gain rule for the four carts, so that all reach one loudness | – |
 | MODULE SUM | mixer | The four carts of a module added | – |
 | PL400 OUT | output | One stereo flow per module | – |
 

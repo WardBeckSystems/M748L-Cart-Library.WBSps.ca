@@ -44,7 +44,7 @@
      "id": "loudness",
      "label": "LOUDNESS MEASURE",
      "role": "detector",
-     "does": "Weighted integrated loudness; match gain to -23 LUFS (Loudness Units relative to Full Scale), sample peak no higher than -1 dBFS"
+     "does": "Weighted integrated loudness; true peak; match gain to -23 LUFS (Loudness Units relative to Full Scale), a gain upward stops at -1 dBTP (decibels true peak)"
     }
    ],
    "connections": [
@@ -109,7 +109,7 @@
      "id": "match",
      "label": "MATCH GAIN",
      "role": "gain",
-     "does": "With MATCH on at the push, the file's match gain; else unity"
+     "does": "With MATCH on at the push, the file's match gain; unity with MATCH off or a file that is not measured. COMPARE: one gain rule for the four carts, so that all reach one loudness"
     },
     {
      "id": "sum",

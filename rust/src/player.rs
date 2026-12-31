@@ -4,8 +4,10 @@
 //! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API (Application Programming Interface) and the disk.
 //! Used by: lib.rs (`start`), api.rs (`lay`, `STARTED`).
 
-use crate::{decode, flow_id, state, Cart, Decoded, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
+use crate::store::stamp;
+use crate::{decode, flow_id, matching, state, Cart, Decoded, Pcm, Stamp, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -58,31 +60,61 @@ pub(crate) fn lay(state: &mut State) {
             continue;
         }
         let full = state.directory.join(&track);
-        std::thread::Builder::new()
-            .name("carts-decode".into())
-            .spawn(move || {
-                // a file of the user comes first; a sample track comes from memory and is kept as 16-bit integers
-                // measured here, once for each file, outside the state lock
-                let decoded = if !full.is_file() && wbs_samples::is_sample(&track) {
-                    wbs_samples::fetch(&track).and_then(|file| decode::decode_bytes(file, &full, SAMPLE_RATE)).map(|samples| Decoded::measured(samples).compacted())
-                } else {
-                    decode::decode(&full, SAMPLE_RATE).map(Decoded::measured)
-                };
-                decoding().remove(&track);
-                let mut state = crate::state();
-                match decoded {
-                    Ok(decoded) => {
-                        let decoded = Arc::new(decoded);
-                        cache().insert(track.clone(), decoded.clone());
-                        state.carts.iter_mut().flatten().filter(|cart| cart.track == track).for_each(|cart| cart.audio = Some(decoded.clone()));
-                    }
-                    Err(error) => {
-                        wbs_log::warn("carts", &error);
-                        state.carts.iter_mut().flatten().filter(|cart| cart.track == track).for_each(|cart| cart.error = error.clone());
-                    }
-                }
-            })
-            .ok();
+        std::thread::Builder::new().name("carts-decode".into()).spawn(move || load(&track, &full)).ok();
+    }
+}
+
+/// Decodes the file of `track` at `full`. A file of the user comes first; a sample track comes from memory and is kept as
+/// 16-bit integers.
+pub(crate) fn decoded(track: &str, full: &Path) -> Result<Decoded, String> {
+    let file = stamp(full);
+    let samples = if file.is_none() && wbs_samples::is_sample(track) {
+        Pcm::short(&wbs_samples::fetch(track).and_then(|bytes| decode::decode_bytes(bytes, full, SAMPLE_RATE))?)
+    } else {
+        Pcm::Float(decode::decode(full, SAMPLE_RATE)?)
+    };
+    Ok(Decoded { samples, stamp: file, levels: OnceLock::new() })
+}
+
+/// Decodes `track` and gives it to its carts, which can then play it. Then measures it, once for each file and outside
+/// the state lock. Why in this order: a long file takes seconds to measure, and until then it plays unmatched.
+fn load(track: &str, full: &Path) {
+    let result = decoded(track, full).map(Arc::new);
+    decoding().remove(track);
+    {
+        let mut state = crate::state();
+        let carts = state.carts.iter_mut().flatten().filter(|cart| cart.track == track);
+        match &result {
+            Ok(audio) => {
+                cache().insert(track.to_string(), audio.clone());
+                carts.for_each(|cart| cart.audio = Some(audio.clone()));
+            }
+            Err(error) => {
+                wbs_log::warn("carts", error);
+                carts.for_each(|cart| cart.error = error.clone());
+            }
+        }
+    }
+    if let Ok(audio) = result {
+        audio.levels.get_or_init(|| matching::measure(&audio.samples));
+    }
+}
+
+/// Gives the files of the carts as they are on the disk now, by library path. It reads the disk: call it without the
+/// state lock.
+pub(crate) fn stamps(directory: &Path, tracks: HashSet<String>) -> HashMap<String, Stamp> {
+    tracks.into_iter().filter_map(|track| stamp(&directory.join(&track)).map(|stamp| (track, stamp))).collect()
+}
+
+/// Lets go of the audio of each file that changed since it was loaded, so that `lay` loads and measures it again. A cart
+/// that plays keeps its audio, and the gain of that audio.
+pub(crate) fn drop_changed(state: &mut State, files: &HashMap<String, Stamp>) {
+    let changed = |track: &str, audio: &Decoded| files.get(track).is_some_and(|file| Some(*file) != audio.stamp);
+    cache().retain(|track, audio| !changed(track, audio));
+    for cart in state.carts.iter_mut().flatten().filter(|cart| !cart.playing) {
+        if cart.audio.as_ref().is_some_and(|audio| changed(&cart.track, audio)) {
+            cart.audio = None;
+        }
     }
 }
 
@@ -110,12 +142,12 @@ fn now_sample() -> u64 {
 /// starts again; a cart that does not loop stops.
 ///
 /// Why: the track length and the block length are different numbers, so each one has its own name.
-fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2]) {
+pub(crate) fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2]) {
     if !cart.playing {
         return;
     }
     let Some(audio) = cart.audio.clone() else { return };
-    let gain = if cart.matched { 10f64.powf(audio.match_gain_decibels / 20.0) } else { 1.0 };
+    let gain = 10f64.powf(cart.matching.gain_decibels() / 20.0);
     let pcm = &audio.samples;
     let track_frames = pcm.frames();
     if track_frames == 0 {
@@ -192,12 +224,13 @@ fn write_loop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Pcm;
+    use crate::matching::Matching;
+    use wbs_fault_detectors::matched::Match;
 
     /// A playing cart with a track of the given number of frames. The left sample is the frame number plus one.
     fn playing_cart(track_frames: usize) -> Cart {
         let pcm = (0..track_frames).flat_map(|frame| [frame as f32 + 1.0, -(frame as f32 + 1.0)]).collect();
-        Cart { audio: Some(Arc::new(Decoded { samples: Pcm::Float(pcm), loudness: None, match_gain_decibels: -20.0 })), playing: true, ..Default::default() }
+        Cart { audio: Some(Arc::new(Decoded { samples: Pcm::Float(pcm), stamp: None, levels: OnceLock::new() })), playing: true, ..Default::default() }
     }
 
     fn silent_block(block_frames: usize) -> [Vec<f64>; 2] {
@@ -205,9 +238,9 @@ mod tests {
     }
 
     #[test]
-    fn a_matched_play_takes_the_gain_of_its_file() {
+    fn a_matched_play_takes_its_gain() {
         let mut cart = playing_cart(10);
-        cart.matched = true;
+        cart.matching = Matching::Matched(Match { gain_decibels: -20.0, loudness: -23.0, held_by_peak: false });
         let mut output = silent_block(2);
         mix_cart(&mut cart, false, &mut output);
         assert_eq!(output, [vec![0.1, 0.2], vec![-0.1, -0.2]]);
