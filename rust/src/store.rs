@@ -104,7 +104,7 @@ pub(crate) fn save(state: &mut State) -> Result<(), String> {
     }
     std::fs::write(&path, json!({"current": state.current, "playlists": playlists, "match": state.match_loudness, "stocked": state.stocked}).to_string()).map_err(|error| format!("{}: {error}", path.display()))?;
     state.dirty = false;
-    wbs_log::info("carts", &format!("playlists saved ({})", path.display()));
+    wbs_log::information("carts", &format!("playlists saved ({})", path.display()));
     Ok(())
 }
 

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
-use wbs_mxl::{current_tai_ns, engine, MxlFlow};
+use wbs_mxl::{current_tai_nanoseconds, engine, MxlFlow};
 
 /// The largest block that the write loop writes at one time: 100 milliseconds of samples.
 const LARGEST_BLOCK: u64 = SAMPLES_PER_SECOND / 10;
@@ -103,7 +103,7 @@ pub fn start() {
 /// Gives the TAI (International Atomic Time) clock as a sample count at `SAMPLE_RATE`. Why: the flows are written at
 /// TAI sample positions.
 fn now_sample() -> u64 {
-    (current_tai_ns() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64
+    (current_tai_nanoseconds() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64
 }
 
 /// Adds one playing cart into one stereo block, and moves its play position. At the end of the track, a looping cart
@@ -145,13 +145,13 @@ fn write_loop() {
     let mxl_engine = engine();
     let flows: Vec<Arc<MxlFlow>> = (0..PLAYERS)
         .map(|player| {
-            let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), &flow_id(player), &format!("PL400 {}", player + 1), SAMPLE_RATE, 2, SAMPLES_PER_SECOND as usize * RING_SECONDS, 256, "generator"));
+            let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), &flow_id(player), &format!("PL400 {}", player + 1), SAMPLE_RATE, 2, SAMPLES_PER_SECOND as usize * RING_SECONDS, 256, "generator"));
             flow.ensure_open();
             wbs_mxl::register_flow(flow.clone());
             flow
         })
         .collect();
-    wbs_log::info("carts", &format!("{PLAYERS} PL400 cart players ready (library {})", crate::library_directory().display()));
+    wbs_log::information("carts", &format!("{PLAYERS} PL400 cart players ready (library {})", crate::library_directory().display()));
     let mut cursor = now_sample().saturating_sub(SAMPLES_PER_SECOND / 100);
     // The pace: 5 milliseconds while a player sounds (above -100 dBFS), 20 milliseconds once all were silent for 4 seconds
     // (Ward-Beck-Audio-Tap#38). Why: the PL400s wrote silence 200 times a second with nothing playing. A cart that

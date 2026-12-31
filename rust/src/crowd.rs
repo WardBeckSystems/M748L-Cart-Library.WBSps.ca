@@ -25,7 +25,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
-use wbs_mxl::{current_tai_ns, engine, MxlFlow};
+use wbs_mxl::{current_tai_nanoseconds, engine, MxlFlow};
 
 /// The name of the file in each audience folder that says what each key plays.
 const SWEET_FILE: &str = ".sweet.wbs.json";
@@ -326,13 +326,13 @@ fn run() {
     let mxl_engine = engine();
     let flows: Vec<Arc<MxlFlow>> = (0..PLAYERS.len())
         .map(|player| {
-            let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), &flow_id(player), &format!("AUDIENCE {}", player + 1), SAMPLE_RATE, 2, SAMPLES_PER_SECOND as usize * 2, 256, "generator"));
+            let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), &flow_id(player), &format!("AUDIENCE {}", player + 1), SAMPLE_RATE, 2, SAMPLES_PER_SECOND as usize * 2, 256, "generator"));
             flow.ensure_open();
             wbs_mxl::register_flow(flow.clone());
             flow
         })
         .collect();
-    let now_sample = || (current_tai_ns() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64;
+    let now_sample = || (current_tai_nanoseconds() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64;
     let largest_block = SAMPLES_PER_SECOND / 10;
     let mut cursor = now_sample().saturating_sub(SAMPLES_PER_SECOND / 100);
     loop {

@@ -4,7 +4,7 @@
 //!
 //! Why a separate file: the plugin contract of the Tap (`wbs_plugin`) is one job. Used by: lib.rs (`plug`).
 
-use wbs_plugin::reply::loads_obj;
+use wbs_plugin::reply::loads_object;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
 /// The CARTS plugin. Why: the Tap host routes /api/carts to it.
@@ -36,9 +36,9 @@ impl Plugin for CartsPlugin {
     /// Answers POST /api/carts.
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
         match path {
-            "/api/carts" => Some(loads_obj(body).and_then(|body| crate::post(&body)).map(|reply| json_reply(&reply))),
-            "/api/crowd" => Some(loads_obj(body).and_then(|body| crate::crowd::post(&body)).map(|reply| json_reply(&reply))),
-            "/api/laff" => Some(loads_obj(body).and_then(|body| crate::laff::post(&body)).map(|reply| json_reply(&reply))),
+            "/api/carts" => Some(loads_object(body).and_then(|body| crate::post(&body)).map(|reply| json_reply(&reply))),
+            "/api/crowd" => Some(loads_object(body).and_then(|body| crate::crowd::post(&body)).map(|reply| json_reply(&reply))),
+            "/api/laff" => Some(loads_object(body).and_then(|body| crate::laff::post(&body)).map(|reply| json_reply(&reply))),
             _ => None,
         }
     }
@@ -104,23 +104,23 @@ fn hop_of(state: &crate::State, player: usize) -> wbs_plugin::path::Hop {
 ///
 /// Why: IS-07, IS-12, the API (Application Programming Interface) card and LOGIC read and set the rack through these
 /// parameters.
-pub fn parameters() -> Vec<wbs_plugin::params::Param> {
-    use wbs_plugin::params::Param;
+pub fn parameters() -> Vec<wbs_plugin::params::Parameter> {
+    use wbs_plugin::params::Parameter;
     const PLUGIN: &str = "carts";
     const ENDPOINT: &str = "/api/carts";
     let mut parameters = Vec::new();
-    parameters.push(Param::boolean(PLUGIN, "carts/match".to_string(), "CARTS · MATCH".to_string()).read(ENDPOINT, "/match".to_string()));
-    parameters.push(Param::action(PLUGIN, "carts/match/toggle".to_string(), "CARTS · MATCH KEY".to_string()).write(ENDPOINT, r#"{"match": "toggle"}"#.to_string()));
+    parameters.push(Parameter::boolean(PLUGIN, "carts/match".to_string(), "CARTS · MATCH".to_string()).read(ENDPOINT, "/match".to_string()));
+    parameters.push(Parameter::action(PLUGIN, "carts/match/toggle".to_string(), "CARTS · MATCH KEY".to_string()).write(ENDPOINT, r#"{"match": "toggle"}"#.to_string()));
     for player in 0..crate::PLAYERS {
         let (path, label) = (format!("carts/{}", player + 1), format!("PL400 {}", player + 1));
-        parameters.push(Param::action(PLUGIN, format!("{path}/screw"), format!("{label} · NEXT 4")).write(ENDPOINT, format!(r#"{{"screw": {player}}}"#)));
+        parameters.push(Parameter::action(PLUGIN, format!("{path}/screw"), format!("{label} · NEXT 4")).write(ENDPOINT, format!(r#"{{"screw": {player}}}"#)));
         for cart in 0..crate::CARTS {
             let (cart_path, cart_label, pointer) = (format!("{path}/{}", cart + 1), format!("{label} CART {}", cart + 1), format!("/modules/{player}/carts/{cart}"));
-            parameters.push(Param::boolean(PLUGIN, format!("{cart_path}/playing"), format!("{cart_label} · PLAYING")).read(ENDPOINT, format!("{pointer}/playing")));
-            parameters.push(Param::action(PLUGIN, format!("{cart_path}/play"), format!("{cart_label} · PLAY / STOP")).write(ENDPOINT, format!(r#"{{"play": [{player}, {cart}]}}"#)).on_air());
-            parameters.push(Param::boolean(PLUGIN, format!("{cart_path}/loop"), format!("{cart_label} · LOOP")).read(ENDPOINT, format!("{pointer}/loop")));
-            parameters.push(Param::action(PLUGIN, format!("{cart_path}/loop/toggle"), format!("{cart_label} · LOOP KEY")).write(ENDPOINT, format!(r#"{{"loop": [{player}, {cart}]}}"#)));
-            parameters.push(Param::text(PLUGIN, format!("{cart_path}/track"), format!("{cart_label} · TRACK")).read(ENDPOINT, format!("{pointer}/name")));
+            parameters.push(Parameter::boolean(PLUGIN, format!("{cart_path}/playing"), format!("{cart_label} · PLAYING")).read(ENDPOINT, format!("{pointer}/playing")));
+            parameters.push(Parameter::action(PLUGIN, format!("{cart_path}/play"), format!("{cart_label} · PLAY / STOP")).write(ENDPOINT, format!(r#"{{"play": [{player}, {cart}]}}"#)).on_air());
+            parameters.push(Parameter::boolean(PLUGIN, format!("{cart_path}/loop"), format!("{cart_label} · LOOP")).read(ENDPOINT, format!("{pointer}/loop")));
+            parameters.push(Parameter::action(PLUGIN, format!("{cart_path}/loop/toggle"), format!("{cart_label} · LOOP KEY")).write(ENDPOINT, format!(r#"{{"loop": [{player}, {cart}]}}"#)));
+            parameters.push(Parameter::text(PLUGIN, format!("{cart_path}/track"), format!("{cart_label} · TRACK")).read(ENDPOINT, format!("{pointer}/name")));
         }
     }
     parameters
