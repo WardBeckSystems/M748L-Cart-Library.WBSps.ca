@@ -6,10 +6,11 @@
 //!
 //! Why a separate file: the codecs are one job, and only this file uses symphonia. Used by: store.rs, player.rs.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Cursor;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error;
@@ -114,7 +115,46 @@ fn decode_reader(mut format: Box<dyn FormatReader>, path: &Path, rate: u32) -> R
             out.push(right);
         }
     }
+    if !RATES.contains(&source_rate) {
+        return Err(format!("{}: a sample rate of {source_rate} Hz is not played", path.display()));
+    }
     Ok(if source_rate == rate { out } else { resample(&out, source_rate, rate) })
+}
+
+/// The sample rates of a file that is played, in hertz.
+///
+/// Why: a file is made longer by the ratio of the rates, in memory. a header that says 1 hertz makes a file of some megabytes
+/// 48000 times as long, and that ends the whole Tap.
+const RATES: std::ops::RangeInclusive<u32> = 4_000..=768_000;
+
+/// The files that are being decoded now. Why: `claim`.
+static DECODING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// The right to decode one file, until it is dropped. Why: see `claim`.
+pub struct Claim(PathBuf);
+
+/// Gives the right to decode `path`, or None while another thread has it.
+///
+/// Why: each request of a page looks for the tracks that are not decoded yet. Without this, each request during a long
+/// decode started the same decode again.
+pub fn claim(path: PathBuf) -> Option<Claim> {
+    let mut decoding = DECODING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    // (a closure: a Claim that is made and not given would take the right from the other thread)
+    decoding.insert(path.clone()).then(|| Claim(path))
+}
+
+impl Claim {
+    /// Gives the file. Why: the thread decodes the file that it has the right to.
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Claim {
+    /// Gives the right back, also after a panic in the decoder.
+    fn drop(&mut self) {
+        DECODING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&self.0);
+    }
 }
 
 /// Changes the rate of interleaved stereo from `from` to `to`, with linear interpolation.
@@ -142,6 +182,37 @@ fn resample(input: &[f32], from: u32, to: u32) -> Vec<f32> {
 
 #[cfg(test)]
 mod tests {
+    /// One file is decoded by one thread at a time.
+    #[test]
+    fn a_file_is_claimed_once() {
+        let path = std::path::PathBuf::from("claimed-once.wav");
+        let first = super::claim(path.clone()).unwrap();
+        assert!(super::claim(path.clone()).is_none());
+        assert!(super::claim("another.wav".into()).is_some());
+        drop(first);
+        assert!(super::claim(path).is_some());
+    }
+
+    /// A file that says it has a rate no audio has is refused before it is made longer.
+    #[test]
+    fn a_file_with_no_real_rate_is_refused() {
+        let wav = |rate: u32| {
+            let (samples, mut bytes) = ([0u8; 9_600], Vec::new());
+            for part in [&b"RIFF"[..], &(36 + samples.len() as u32).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &rate.to_le_bytes(), &(rate.saturating_mul(2)).to_le_bytes(), &2u16.to_le_bytes(), &16u16.to_le_bytes(), b"data", &(samples.len() as u32).to_le_bytes(), &samples] {
+                bytes.extend_from_slice(part);
+            }
+            let path = std::env::temp_dir().join(format!("wbs-decode-rate-carts-{}-{rate}.wav", std::process::id()));
+            std::fs::write(&path, bytes).unwrap();
+            let decoded = super::decode(&path, 48_000);
+            let _ = std::fs::remove_file(&path);
+            decoded
+        };
+        assert!(wav(44_100).is_ok());
+        for rate in [1, 100, 3_999] {
+            assert!(wav(rate).is_err_and(|error| error.contains("sample rate")), "{rate}");
+        }
+    }
+
     #[test]
     fn resamples_to_length() {
         let input = vec![0.0f32; 44_100 * 2];
