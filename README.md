@@ -344,7 +344,7 @@ node tools/module-test.mjs Cart-Library.WBSps.ca
 ## The engine in the Tap
 
 - The library folder is `~/Music/Carts` (or `WBS_CARTS_DIR`). The Tap reads it at the start and on RESCAN.
-- It plays WAV, AIFF, FLAC, MP3, AAC / M4A, ALAC and Ogg Vorbis (symphonia). It decodes each file into memory at
+- It plays WAV (also RF64 and BW64, the forms above 4 GB), AIFF, FLAC, MP3, AAC / M4A, ALAC and Ogg Vorbis (symphonia). It decodes each file into memory at
   48 kHz stereo when a cart takes it.
 - The playlists are in `carts.json`, next to the log of the Tap. A playlist pick, SAVE, SAVE AS and DELETE write it.
 - Each PL400 is one stereo 48 kHz MXL flow, `wbs-carts-pl400-<n>`: its four carts added together.
