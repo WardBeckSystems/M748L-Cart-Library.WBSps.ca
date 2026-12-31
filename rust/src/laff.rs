@@ -25,6 +25,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use wbs_asset_address::{rename, replace_file, Followed, References, Seeker, ASSETS};
 use wbs_mxl::{current_tai_nanoseconds, engine, MxlFlow};
 
 /// The name of the file that says what each key plays.
@@ -62,6 +63,8 @@ struct State {
     /// The turning speed now: it follows SPEED and CLUTCH.
     rate: f64,
     error: String,
+    /// The address of each file of the keys, saved as `assets`. A track whose file is not found is its address, not a path.
+    references: References,
 }
 
 fn directory() -> PathBuf {
@@ -74,7 +77,7 @@ fn directory() -> PathBuf {
 
 impl State {
     fn empty(directory: PathBuf) -> State {
-        State { directory, library: Vec::new(), keys: (0..KEYS).map(|_| Key::default()).collect(), speed_percent: 100.0, clutch: true, rate: 1.0, error: String::new() }
+        State { directory, library: Vec::new(), keys: (0..KEYS).map(|_| Key::default()).collect(), speed_percent: 100.0, clutch: true, rate: 1.0, error: String::new(), references: References::default() }
     }
 
     /// Reads the folder and its sweet file (and makes the file when it is not there).
@@ -82,7 +85,7 @@ impl State {
         self.library = store::scan(&self.directory);
         self.error.clear();
         let path = self.directory.join(SWEET_FILE);
-        let sweet = match std::fs::read_to_string(&path) {
+        let mut sweet = match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str::<Value>(&text).unwrap_or_else(|error| {
                 // a file with a mistake is kept as it is, for the user to repair
                 self.error = format!("{}: {error}", path.display());
@@ -91,24 +94,52 @@ impl State {
             Err(_) => {
                 let tracks: Vec<&str> = (0..KEYS).map(|key| self.library.get(key).map_or("", |item| item.path.as_str())).collect();
                 let made = json!({"speed_percent": 100.0, "keys": tracks});
-                if let Err(error) = std::fs::write(&path, serde_json::to_string_pretty(&made).unwrap_or_default()) {
-                    self.error = format!("{}: {error}", path.display());
-                }
+                self.write_file(&path, &made);
                 made
             }
         };
         self.speed_percent = sweet["speed_percent"].as_f64().unwrap_or(100.0).clamp(SPEEDS.0, SPEEDS.1);
+        self.references = References::default();
+        let (tracks, addresses) = store::open_list(&mut self.references, &self.directory, &self.library, &sweet["keys"], &sweet[ASSETS]);
+        // A list from before the addresses gets them at once. Nothing else in it changes.
+        if sweet[ASSETS].is_null() && !addresses.is_null() {
+            sweet[ASSETS] = addresses;
+            self.write_file(&path, &sweet);
+        }
         for (number, key) in self.keys.iter_mut().enumerate() {
-            *key = Key { track: sweet["keys"][number].as_str().unwrap_or("").to_string(), ..Default::default() };
+            *key = Key { track: tracks.get(number).cloned().unwrap_or_default(), ..Default::default() };
+        }
+        self.tell_lost();
+    }
+
+    /// Says at each key whose file is not found where it was, and what the catalogue said.
+    fn tell_lost(&mut self) {
+        for key in self.keys.iter_mut().filter(|key| key.audio.is_none()) {
+            if let Some(problem) = self.references.problem(&key.track) {
+                key.error = problem;
+            }
+        }
+    }
+
+    /// Gives the keys the new text of each track in `followed`. A key that is held goes on.
+    fn rename_tracks(&mut self, followed: &Followed) {
+        for key in self.keys.iter_mut().filter(|key| followed.contains_key(&key.track)) {
+            rename(followed, &mut key.track);
+            key.error.clear();
+        }
+        self.tell_lost();
+    }
+
+    fn write_file(&mut self, path: &Path, sweet: &Value) {
+        if let Err(error) = replace_file(path, &serde_json::to_string_pretty(sweet).unwrap_or_default()) {
+            self.error = error;
         }
     }
 
     fn save(&mut self) {
         let path = self.directory.join(SWEET_FILE);
-        let sweet = json!({"speed_percent": self.speed_percent, "keys": self.keys.iter().map(|key| key.track.as_str()).collect::<Vec<_>>()});
-        if let Err(error) = std::fs::write(&path, serde_json::to_string_pretty(&sweet).unwrap_or_default()) {
-            self.error = format!("{}: {error}", path.display());
-        }
+        let (paths, addresses) = self.references.saved(&self.keys.iter().map(|key| key.track.clone()).collect::<Vec<_>>());
+        self.write_file(&path, &json!({"speed_percent": self.speed_percent, "keys": paths, ASSETS: addresses}));
     }
 
     /// Adds `frames` of the machine into one stereo block.
@@ -171,6 +202,24 @@ fn decode_missing(state: &State) {
         .ok();
 }
 
+/// Asks the asset catalogue, on a thread of its own, for the files that are not in the folder any more.
+fn seek() {
+    static SEEKER: Seeker = Seeker::new();
+    let list = || {
+        let state = state();
+        Some((state.directory.clone(), state.references.clone(), state.keys.iter().map(|key| key.track.clone()).collect()))
+    };
+    SEEKER.seek("laff-seek", list, |_, references, followed| {
+        let mut state = state();
+        state.references.absorb(references, &followed);
+        state.rename_tracks(&followed);
+        if !followed.is_empty() {
+            state.save();
+        }
+        decode_missing(&state);
+    });
+}
+
 /// Gives the state of GET /api/laff.
 pub fn status() -> Value {
     let state = state();
@@ -178,8 +227,8 @@ pub fn status() -> Value {
         .keys
         .iter()
         .map(|key| {
-            let name = Path::new(&key.track).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-            json!({"track": key.track, "name": name, "playing": key.held, "ready": key.audio.is_some(), "error": key.error})
+            let track = state.references.shown(&key.track);
+            json!({"track": track, "name": store::name_of(track), "playing": key.held, "ready": key.audio.is_some(), "error": key.error})
         })
         .collect();
     let library: Vec<Value> = state.library.iter().map(|item| json!({"path": item.path, "name": item.name})).collect();
@@ -189,6 +238,9 @@ pub fn status() -> Value {
 
 /// Answers POST /api/laff with the new state.
 pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
+    // Before the lock: it reads the head of the file that is picked.
+    let directory = state().directory.clone();
+    let address = store::picked(&directory, body, "track");
     {
         let mut state = state();
         let number = |name: &str| body.get(name).and_then(Value::as_u64).map(|key| key as usize).filter(|key| *key < KEYS).ok_or_else(|| format!("no key in {name}"));
@@ -206,10 +258,15 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
         } else if body.contains_key("assign") {
             let key = number("assign")?;
             let track = body.get("track").and_then(Value::as_str).unwrap_or("").to_string();
+            if !track.is_empty() {
+                let followed = state.references.pick(&track, address);
+                state.rename_tracks(&followed);
+            }
             state.keys[key] = Key { track, ..Default::default() };
             state.save();
         } else if body.contains_key("rescan") {
             state.load();
+            seek();
         }
         decode_missing(&state);
     }
@@ -227,6 +284,7 @@ fn run() {
         let mut state = state();
         state.load();
         decode_missing(&state);
+        seek();
     }
     let mxl_engine = engine();
     let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), FLOW, "LAFF BOX", SAMPLE_RATE, 2, SAMPLES_PER_SECOND as usize * 2, 256, "generator"));
@@ -282,5 +340,31 @@ mod tests {
         (state.clutch, state.rate) = (false, 0.0);
         state.mix(&mut left, &mut right);
         assert_eq!(state.keys[0].position, 1000.0);
+    }
+
+    /// (WardBeckSystems/WBSps.ca-Site-building-tools#149)
+    #[test]
+    fn a_key_follows_its_file_and_an_old_sweet_file_loads() {
+        const TAKE: &str = "019b7212-0000-7000-8000-000000000001";
+        let folder = std::env::temp_dir().join(format!("wbs-laff-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(SWEET_FILE);
+        std::fs::write(folder.join("giggle.wav"), store::tests::wave(Some(TAKE))).unwrap();
+        std::fs::write(&path, json!({"speed_percent": 80.0, "keys": ["", "giggle.wav"]}).to_string()).unwrap();
+        let read = || serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut state = State::empty(folder.clone());
+        state.load();
+        assert_eq!((state.keys[1].track.as_str(), state.speed_percent), ("giggle.wav", 80.0));
+        assert_eq!(read(), json!({"speed_percent": 80.0, "keys": ["", "giggle.wav"], "assets": [null, {"track": "giggle.wav", "address": format!("urn:uuid:{TAKE}")}]}));
+        std::fs::rename(folder.join("giggle.wav"), folder.join("away")).unwrap();
+        state.load();
+        assert!(state.keys[1].error.contains("it was last at giggle.wav"), "{}", state.keys[1].error);
+        state.save();
+        assert_eq!(read()["keys"][1], "giggle.wav", "the place stays while the file is away");
+        std::fs::rename(folder.join("away"), folder.join("new.wav")).unwrap();
+        state.load();
+        assert_eq!((state.keys[1].track.as_str(), state.keys[1].error.as_str()), ("new.wav", ""));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

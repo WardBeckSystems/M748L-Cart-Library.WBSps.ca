@@ -5,9 +5,10 @@
 //! state only in memory.
 //! Used by: lib.rs (`state`, `library_dir`), api.rs (`save`, `scan`).
 
-use crate::{decode, LibraryItem, Playlist, Stamp, State, CARTS, PLAYERS};
+use crate::{decode, LibraryItem, Playlist, Stamp, State};
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use wbs_asset_address::{rename, replace_file, Address, Followed, References, Seeker, ASSETS};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Gives the library folder: WBS_CARTS_DIR, else ~/Music/Carts.
@@ -56,58 +57,88 @@ pub(crate) fn scan(directory: &Path) -> Vec<LibraryItem> {
     out
 }
 
+/// Makes a playlist of `tracks` with the offsets and the LOOP keys of `saved_playlist`.
+fn playlist_of(saved_playlist: &Value, tracks: Vec<String>) -> Playlist {
+    let mut playlist = Playlist::laid(tracks);
+    for (kept, offset) in playlist.offsets.iter_mut().zip(saved_playlist["offsets"].as_array().into_iter().flatten()) {
+        *kept = offset.as_u64().unwrap_or(0) as usize;
+    }
+    for (kept, row) in playlist.loops.iter_mut().zip(saved_playlist["loops"].as_array().into_iter().flatten()) {
+        for (loop_key, is_on) in kept.iter_mut().zip(row.as_array().into_iter().flatten()) {
+            *loop_key = is_on.as_bool().unwrap_or(false);
+        }
+    }
+    playlist
+}
+
 /// Reads the library and carts.json into a new state. With no saved playlist, it makes "CARTS 1" from the whole
 /// library.
 ///
 /// Why: the first call of `state()` needs the state as the user left it.
 pub(crate) fn load() -> State {
-    let directory = library_directory();
+    load_from(library_directory(), &save_path())
+}
+
+/// Reads the library in `directory` and the playlists in the file `path`.
+///
+/// A list that an older Tap saved has only paths. Then the address of each file is put beside them at once, and nothing
+/// else in the file changes: so the files are found again when they move before the next SAVE.
+pub(crate) fn load_from(directory: PathBuf, path: &Path) -> State {
     let library = scan(&directory);
-    let saved = std::fs::read_to_string(save_path()).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
+    let mut saved = std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
     let mut playlists = BTreeMap::new();
-    if let Some(saved_playlists) = saved.get("playlists").and_then(Value::as_object) {
-        for (name, saved_playlist) in saved_playlists {
-            let tracks = saved_playlist.get("tracks").and_then(Value::as_array).map(|array| array.iter().map(|track| track.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default();
-            let mut playlist = Playlist::laid(tracks);
-            if let Some(offsets) = saved_playlist.get("offsets").and_then(Value::as_array) {
-                for (player, offset) in offsets.iter().enumerate().take(PLAYERS) {
-                    playlist.offsets[player] = offset.as_u64().unwrap_or(0) as usize;
-                }
+    let mut references = References::default();
+    let mut has_new_addresses = false;
+    for (name, saved_playlist) in saved.get_mut("playlists").and_then(Value::as_object_mut).into_iter().flatten() {
+        let paths: Vec<String> = saved_playlist["tracks"].as_array().into_iter().flatten().map(|track| track.as_str().unwrap_or("").to_string()).collect();
+        let tracks = references.load(&directory, &paths, &saved_playlist[ASSETS], library.iter().map(|item| item.path.as_str()));
+        if let Some(fields) = saved_playlist.as_object_mut().filter(|fields| !fields.contains_key(ASSETS)) {
+            let assets = references.saved(&tracks).1;
+            if !assets.is_null() {
+                fields.insert(ASSETS.into(), assets);
+                has_new_addresses = true;
             }
-            if let Some(loops) = saved_playlist.get("loops").and_then(Value::as_array) {
-                for (player, row) in loops.iter().enumerate().take(PLAYERS) {
-                    for (cart, loop_key) in row.as_array().into_iter().flatten().enumerate().take(CARTS) {
-                        playlist.loops[player][cart] = loop_key.as_bool().unwrap_or(false);
-                    }
-                }
-            }
-            playlists.insert(name.clone(), playlist);
+        }
+        playlists.insert(name.clone(), playlist_of(saved_playlist, tracks));
+    }
+    if has_new_addresses {
+        if let Err(error) = replace_file(path, &saved.to_string()) {
+            wbs_log::warn("carts", &error);
         }
     }
     if playlists.is_empty() {
         // The first playlist: the whole library, in order.
-        playlists.insert("CARTS 1".into(), Playlist::laid(library.iter().map(|item| item.path.clone()).collect()));
+        let paths: Vec<String> = library.iter().map(|item| item.path.clone()).collect();
+        playlists.insert("CARTS 1".into(), Playlist::laid(references.open(&directory, &paths, &Value::Null)));
     }
     let current = saved.get("current").and_then(Value::as_str).filter(|current| playlists.contains_key(*current)).map(String::from).unwrap_or_else(|| playlists.keys().next().cloned().unwrap_or_default());
     let match_loudness = saved.get("match").and_then(Value::as_bool).unwrap_or(false);
     let stocked = saved.get("stocked").and_then(Value::as_bool).unwrap_or(false);
-    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, compare: Default::default(), error: String::new(), stocked }
+    State { directory, library, playlists, current, dirty: false, carts: Default::default(), match_loudness, compare: Default::default(), error: String::new(), stocked, references }
+}
+
+/// The text of carts.json. Each playlist has its paths, as an older Tap reads them, and the address of each file beside them.
+pub(crate) fn text_of(state: &State) -> String {
+    let playlists: Map<String, Value> = state
+        .playlists
+        .iter()
+        .map(|(name, playlist)| {
+            let (paths, assets) = state.references.saved(&playlist.tracks);
+            (name.clone(), json!({"tracks": paths, "offsets": playlist.offsets, "loops": playlist.loops, ASSETS: assets}))
+        })
+        .collect();
+    json!({"current": state.current, "playlists": playlists, "match": state.match_loudness, "stocked": state.stocked}).to_string()
 }
 
 /// Writes the current playlist name, all the playlists and MATCH to carts.json, and clears `dirty`.
 ///
 /// Why: SAVE, SAVE AS, DELETE and a playlist pick must stay after a restart of the Tap.
 pub(crate) fn save(state: &mut State) -> Result<(), String> {
-    let playlists: Map<String, Value> = state
-        .playlists
-        .iter()
-        .map(|(name, playlist)| (name.clone(), json!({"tracks": playlist.tracks, "offsets": playlist.offsets, "loops": playlist.loops})))
-        .collect();
     let path = save_path();
     if let Some(folder) = path.parent() {
         let _ = std::fs::create_dir_all(folder);
     }
-    std::fs::write(&path, json!({"current": state.current, "playlists": playlists, "match": state.match_loudness, "stocked": state.stocked}).to_string()).map_err(|error| format!("{}: {error}", path.display()))?;
+    replace_file(&path, &text_of(state))?;
     state.dirty = false;
     wbs_log::information("carts", &format!("playlists saved ({})", path.display()));
     Ok(())
@@ -120,6 +151,64 @@ impl State {
     pub(crate) fn empty() -> State {
         let mut playlists = BTreeMap::new();
         playlists.insert("CARTS 1".to_string(), Playlist::laid(Vec::new()));
-        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, compare: Default::default(), error: String::new(), stocked: false }
+        State { directory: PathBuf::new(), library: Vec::new(), playlists, current: "CARTS 1".into(), dirty: false, carts: Default::default(), match_loudness: false, compare: Default::default(), error: String::new(), stocked: false, references: References::default() }
     }
 }
+
+/// Gives every track of the playlists, each one once.
+pub(crate) fn tracks(state: &State) -> Vec<String> {
+    let tracks: BTreeSet<&String> = state.playlists.values().flat_map(|playlist| &playlist.tracks).filter(|track| !track.is_empty()).collect();
+    tracks.into_iter().cloned().collect()
+}
+
+/// Takes back a copy of the references that looked for the files: the files in `followed` moved, or are not found. A cart
+/// that plays goes on.
+pub(crate) fn follow(state: &mut State, references: References, followed: &Followed) {
+    state.references.absorb(references, followed);
+    rename_tracks(state, followed);
+}
+
+/// Gives the playlists, the carts and the cache the new text of each track in `followed`.
+pub(crate) fn rename_tracks(state: &mut State, followed: &Followed) {
+    let tracks = state.playlists.values_mut().flat_map(|playlist| &mut playlist.tracks).chain(state.carts.iter_mut().flatten().map(|cart| &mut cart.track));
+    tracks.for_each(|track| rename(followed, track));
+    crate::player::rename_cache(followed);
+}
+
+/// Asks the asset catalogue, on a thread of its own, for the files that are not in the library any more.
+pub(crate) fn seek() {
+    static SEEKER: Seeker = Seeker::new();
+    let list = || {
+        let state = crate::state();
+        Some((state.directory.clone(), state.references.clone(), tracks(&state)))
+    };
+    SEEKER.seek("carts-seek", list, |_, references, followed| {
+        let mut state = crate::state();
+        follow(&mut state, references, &followed);
+        crate::player::lay(&mut state);
+    });
+}
+
+/// Opens one list of a sweet file: `saved` has its paths, and `assets` is what stood beside them. Gives the tracks, and the
+/// addresses as the file should have them now.
+pub(crate) fn open_list(references: &mut References, folder: &Path, library: &[LibraryItem], saved: &Value, assets: &Value) -> (Vec<String>, Value) {
+    let paths: Vec<String> = saved.as_array().into_iter().flatten().map(|track| track.as_str().unwrap_or("").to_string()).collect();
+    let tracks = references.load(folder, &paths, assets, library.iter().map(|item| item.path.as_str()));
+    let assets = references.saved(&tracks).1;
+    (tracks, assets)
+}
+
+/// Gives the name of the file at `path` without its ending.
+pub(crate) fn name_of(path: &str) -> String {
+    Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Gives the address of the file that a request names in `key`. It reads the disk: call it without the state lock.
+pub(crate) fn picked(directory: &Path, body: &Map<String, Value>, key: &str) -> Option<Address> {
+    let track = body.get(key).and_then(Value::as_str).filter(|track| !track.is_empty())?;
+    wbs_asset_address::identity_of(&directory.join(track)).filter(|identity| !identity.is_quarantined).map(|identity| identity.address)
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+pub(crate) mod tests;

@@ -12,6 +12,8 @@ publish = false
 serde_json = { version = "1", features = ["preserve_order"] }
 # the BS.1770 loudness and true peak of each cart file, and its MATCH gain (wbs_fault_detectors::matched)
 wbs-fault-detectors = { git = "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca", rev = "dc43938ffb25ea4dd39c814afe9ec9b2ed5cbd13" }
+# the address of a cart file, which stays when the file moves (WardBeckSystems/WBSps.ca-Site-building-tools#149)
+wbs-asset-address = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "745043566f7f48c410e76eb58b85600eb1b9ca15" }
 wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "745043566f7f48c410e76eb58b85600eb1b9ca15" }
 wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "745043566f7f48c410e76eb58b85600eb1b9ca15" }
 wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "745043566f7f48c410e76eb58b85600eb1b9ca15" }

@@ -8,7 +8,8 @@
 //! - The sounds are the user's own: a folder for each audience under `~/Music/Audience` (or `WBS_AUDIENCE_DIR`).
 //! - Each audience folder has `.sweet.wbs.json` (sweetening): which file each key plays, and the audience size. A path
 //!   is relative to the audience folder, or absolute. When the file is not there, it is made from the folders `loops`,
-//!   `laughs` and `hoots`.
+//!   `laughs` and `hoots`. `assets` in it has the address of each file, by which a file that moved is found again
+//!   (WardBeckSystems/WBSps.ca-Site-building-tools#149).
 //! - The size thickens the crowd: each sound plays as 1, 2, 4 or 8 voices, spread in time.
 //! - Each player is one stereo 48 kilohertz MXL (Media eXchange Layer) flow `wbs-crowd-<n>`.
 //!
@@ -25,6 +26,7 @@ use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
+use wbs_asset_address::{rename, replace_file, Followed, References, Seeker, ASSETS};
 use wbs_mxl::{current_tai_nanoseconds, engine, MxlFlow};
 
 /// The name of the file in each audience folder that says what each key plays.
@@ -57,6 +59,8 @@ struct State {
     library: Vec<LibraryItem>,
     slots: Vec<Vec<Slot>>,
     error: String,
+    /// The address of each file of the keys. A track whose file is not found is its address, not a path.
+    references: References,
 }
 
 /// Gives the audience root folder: WBS_AUDIENCE_DIR, else ~/Music/Audience.
@@ -123,7 +127,7 @@ fn slots_of(sweet: &Value) -> Vec<Vec<Slot>> {
 
 impl State {
     fn empty(root: PathBuf) -> State {
-        State { root, audiences: Vec::new(), audience: String::new(), size: 1, library: Vec::new(), slots: slots_of(&Value::Null), error: String::new() }
+        State { root, audiences: Vec::new(), audience: String::new(), size: 1, library: Vec::new(), slots: slots_of(&Value::Null), error: String::new(), references: References::default() }
     }
 
     fn folder(&self) -> PathBuf {
@@ -137,7 +141,7 @@ impl State {
         self.library = store::scan(&folder);
         self.error.clear();
         let path = folder.join(SWEET_FILE);
-        let sweet = match std::fs::read_to_string(&path) {
+        let mut sweet = match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
                 Ok(value) => value,
                 Err(error) => {
@@ -153,24 +157,60 @@ impl State {
             }
         };
         self.size = SIZES.iter().position(|size| Some(size.0) == sweet["size"].as_str()).unwrap_or(1);
-        self.slots = slots_of(&sweet);
+        self.references = References::default();
+        let mut assets = Map::new();
+        let had_addresses = !sweet[ASSETS].is_null();
+        let mut opened = sweet.clone();
+        for (_, list) in LISTS.iter().filter(|_| sweet.is_object()) {
+            let (tracks, addresses) = store::open_list(&mut self.references, &folder, &self.library, &sweet[list], &sweet[ASSETS][list]);
+            opened[list] = json!(tracks);
+            assets.insert((*list).into(), addresses);
+        }
+        // A list from before the addresses gets them at once. Nothing else in it changes.
+        if !had_addresses && assets.values().any(|addresses| !addresses.is_null()) {
+            sweet[ASSETS] = Value::Object(assets);
+            self.write_file(&path, &sweet);
+        }
+        self.slots = slots_of(&opened);
+        self.tell_lost();
         let _ = std::fs::write(self.root.join(".current"), name);
     }
 
+    /// Says at each key whose file is not found where it was, and what the catalogue said.
+    fn tell_lost(&mut self) {
+        for slot in self.slots.iter_mut().flatten().filter(|slot| slot.audio.is_none()) {
+            if let Some(problem) = self.references.problem(&slot.track) {
+                slot.error = problem;
+            }
+        }
+    }
+
+    /// Gives the keys the new text of each track in `followed`. A key that plays goes on.
+    fn rename_tracks(&mut self, followed: &Followed) {
+        for slot in self.slots.iter_mut().flatten().filter(|slot| followed.contains_key(&slot.track)) {
+            rename(followed, &mut slot.track);
+            slot.error.clear();
+        }
+        self.tell_lost();
+    }
+
     fn write_file(&mut self, path: &Path, sweet: &Value) {
-        if let Err(error) = std::fs::write(path, serde_json::to_string_pretty(sweet).unwrap_or_default()) {
-            self.error = format!("{}: {error}", path.display());
+        if let Err(error) = replace_file(path, &serde_json::to_string_pretty(sweet).unwrap_or_default()) {
+            self.error = error;
         }
     }
 
     /// Writes the keys and the size into the sweet file of the audience.
     fn save(&mut self) {
-        let mut sweet = Map::new();
+        let (mut sweet, mut assets) = (Map::new(), Map::new());
         sweet.insert("size".into(), json!(SIZES[self.size].0));
         for (kind, list) in LISTS {
-            let tracks: Vec<&str> = PLAYERS.iter().zip(&self.slots).filter(|(player, _)| player.0 == kind).flat_map(|(_, slots)| slots.iter().map(|slot| slot.track.as_str())).collect();
-            sweet.insert(list.into(), json!(tracks));
+            let tracks: Vec<String> = PLAYERS.iter().zip(&self.slots).filter(|(player, _)| player.0 == kind).flat_map(|(_, slots)| slots.iter().map(|slot| slot.track.clone())).collect();
+            let (paths, addresses) = self.references.saved(&tracks);
+            sweet.insert(list.into(), json!(paths));
+            assets.insert(list.into(), addresses);
         }
+        sweet.insert(ASSETS.into(), Value::Object(assets));
         let path = self.folder().join(SWEET_FILE);
         self.write_file(&path, &Value::Object(sweet));
     }
@@ -211,6 +251,28 @@ fn decode_missing(state: &mut State) {
         .ok();
 }
 
+/// Asks the asset catalogue, on a thread of its own, for the files that are not in the folder any more.
+fn seek() {
+    static SEEKER: Seeker = Seeker::new();
+    let list = || {
+        let state = state();
+        Some((state.folder(), state.references.clone(), state.slots.iter().flatten().map(|slot| slot.track.clone()).collect()))
+    };
+    SEEKER.seek("crowd-seek", list, |folder, references, followed| {
+        let mut state = state();
+        // Another audience was loaded since then.
+        if state.folder() != folder {
+            return;
+        }
+        state.references.absorb(references, &followed);
+        state.rename_tracks(&followed);
+        if !followed.is_empty() {
+            state.save();
+        }
+        decode_missing(&mut state);
+    });
+}
+
 /// Gives the state of GET /api/crowd.
 pub fn status() -> Value {
     let state = state();
@@ -223,9 +285,10 @@ pub fn status() -> Value {
                 .iter()
                 .map(|slot| {
                     let frames = slot.audio.as_ref().map_or(0, |audio| audio.len() / 2);
-                    let name = Path::new(&slot.track).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+                    let track = state.references.shown(&slot.track);
+                    let name = store::name_of(track);
                     let position = if frames == 0 { 0 } else if *kind == "loop" { slot.position % frames } else { slot.position.min(frames) };
-                    json!({"track": slot.track, "name": name, "seconds": frames as f64 / SAMPLE_RATE as f64, "position_seconds": position as f64 / SAMPLE_RATE as f64,
+                    json!({"track": track, "name": name, "seconds": frames as f64 / SAMPLE_RATE as f64, "position_seconds": position as f64 / SAMPLE_RATE as f64,
                            "playing": slot.playing, "ready": slot.audio.is_some(), "error": slot.error})
                 })
                 .collect();
@@ -239,6 +302,9 @@ pub fn status() -> Value {
 
 /// Answers POST /api/crowd with the new state.
 pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
+    // Before the lock: it reads the head of the file that is picked.
+    let folder = state().folder();
+    let address = store::picked(&folder, body, "track");
     {
         let mut state = state();
         let place = |key: &str, state: &State| -> Result<(usize, usize), String> {
@@ -251,6 +317,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
                 return Err(format!("no audience {name}"));
             }
             state.load(name);
+            seek();
         } else if let Some(name) = body.get("size").and_then(Value::as_str) {
             state.size = SIZES.iter().position(|size| size.0 == name).ok_or_else(|| format!("no size {name}"))?;
             state.save();
@@ -262,12 +329,17 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
         } else if body.contains_key("assign") {
             let (player, slot) = place("assign", &state)?;
             let track = body.get("track").and_then(Value::as_str).unwrap_or("").to_string();
+            if !track.is_empty() {
+                let followed = state.references.pick(&track, address);
+                state.rename_tracks(&followed);
+            }
             state.slots[player][slot] = Slot { track, ..Default::default() };
             state.save();
         } else if body.contains_key("rescan") {
             state.audiences = audience_names(&state.root);
             let name = if state.audiences.contains(&state.audience) { state.audience.clone() } else { state.audiences.first().cloned().unwrap_or_default() };
             state.load(&name);
+            seek();
         }
         decode_missing(&mut state);
     }
@@ -322,6 +394,7 @@ fn run() {
         let name = if state.audiences.iter().any(|audience| *audience == last.trim()) { last.trim().to_string() } else { state.audiences.first().cloned().unwrap_or_default() };
         state.load(&name);
         decode_missing(&mut state);
+        seek();
     }
     let mxl_engine = engine();
     let flows: Vec<Arc<MxlFlow>> = (0..PLAYERS.len())
@@ -397,6 +470,39 @@ mod tests {
         assert_eq!(state.slots[5][0].track, "laughs/giggle.wav");
         let sweet: Value = serde_json::from_str(&std::fs::read_to_string(root.join("Studio").join(SWEET_FILE)).unwrap()).unwrap();
         assert_eq!((sweet["size"].as_str(), sweet["laughs"][0].as_str()), (Some("medium"), Some("laughs/giggle.wav")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The same folder on another computer, or after somebody tidied it (WardBeckSystems/WBSps.ca-Site-building-tools#149).
+    #[test]
+    fn a_key_follows_its_file_and_an_old_sweet_file_loads() {
+        const TAKE: &str = "019b7212-0000-7000-8000-000000000001";
+        let root = std::env::temp_dir().join(format!("wbs-crowd-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        audience_names(&root);
+        let (folder, path) = (root.join("Studio"), root.join("Studio").join(SWEET_FILE));
+        std::fs::write(folder.join("laughs/giggle.wav"), store::tests::wave(Some(TAKE))).unwrap();
+        std::fs::write(folder.join("hoots/plain.wav"), store::tests::wave(None)).unwrap();
+        let old = json!({"size": "large", "loops": ["", ""], "laughs": ["laughs/giggle.wav"], "hoots": ["hoots/plain.wav"], "mine": 1});
+        std::fs::write(&path, old.to_string()).unwrap();
+        let read = || serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut state = State::empty(root.clone());
+        state.load("Studio");
+        assert_eq!((state.slots[5][0].track.as_str(), state.slots[7][0].track.as_str()), ("laughs/giggle.wav", "hoots/plain.wav"));
+        let mut expected = old.clone();
+        expected["assets"] = json!({"loops": null, "laughs": [{"track": "laughs/giggle.wav", "address": format!("urn:uuid:{TAKE}")}], "hoots": null});
+        assert_eq!(read(), expected, "only the addresses are new");
+        std::fs::rename(folder.join("laughs/giggle.wav"), folder.join("laughs/new.wav")).unwrap();
+        state.load("Studio");
+        assert_eq!(state.slots[5][0].track, "laughs/new.wav");
+        state.save();
+        assert_eq!((&read()["laughs"][0], &read()["hoots"][0]), (&json!("laughs/new.wav"), &json!("hoots/plain.wav")), "as an older Tap reads it");
+        // Another file at its place is not played, and the key keeps what it means.
+        std::fs::write(folder.join("laughs/new.wav"), store::tests::wave(None)).unwrap();
+        state.load("Studio");
+        assert!(state.slots[5][0].error.contains("another one: pick it again"), "{}", state.slots[5][0].error);
+        state.save();
+        assert_eq!(read()["assets"]["laughs"][0], json!({"track": "laughs/new.wav", "address": format!("urn:uuid:{TAKE}")}));
         let _ = std::fs::remove_dir_all(&root);
     }
 

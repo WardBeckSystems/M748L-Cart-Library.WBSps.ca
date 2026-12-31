@@ -5,11 +5,12 @@
 //! Used by: lib.rs (re-exports `status`, `post`, `devices`), plugin.rs.
 
 use crate::player::{drop_changed, lay, stamps, STARTED};
-use crate::store::{save, scan};
+use crate::store::{follow, picked, rename_tracks, save, scan, seek, tracks};
 use crate::{flow_id, state, State, CARTS, PLAYERS, SAMPLES_PER_SECOND, STATE};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use wbs_asset_address::Address;
 
 /// Gives the state for GET /api/carts.
 ///
@@ -22,7 +23,13 @@ pub fn status() -> Value {
         lay(&mut state);
     }
     let playlist = state.playlist();
-    let name_of = |path: &str| state.library.iter().find(|item| item.path == path).map(|item| item.name.clone()).or_else(|| samples.iter().find(|track| track.path == path).map(|track| track.name.clone())).unwrap_or_else(|| Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+    let references = &state.references;
+    // A track whose file is not found is shown with the path that it had, and its `error` says so.
+    let name_of = |track: &str| {
+        let path = references.shown(track);
+        let known = state.library.iter().find(|item| item.path == path).map(|item| item.name.clone()).or_else(|| samples.iter().find(|track| track.path == path).map(|track| track.name.clone()));
+        known.unwrap_or_else(|| Path::new(path).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default())
+    };
     // the files of the user, then the sample tracks that no file of the user takes the place of
     let library: Vec<Value> = state.library.iter().map(|item| json!({"path": item.path, "name": item.name, "secs": item.seconds}))
         .chain(samples.iter().filter(|track| !state.library.iter().any(|item| item.path == track.path)).map(|track| json!({"path": track.path, "name": track.name, "secs": 0.0})))
@@ -36,7 +43,7 @@ pub fn status() -> Value {
                     let seconds = cart_state.audio.as_ref().map(|audio| audio.samples.frames() as f64 / SAMPLES_PER_SECOND as f64).unwrap_or_else(|| seconds_of(&cart_state.track));
                     let levels = cart_state.audio.as_ref().and_then(|audio| audio.levels.get()?.as_ref().ok());
                     json!({
-                        "track": cart_state.track, "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
+                        "track": references.shown(&cart_state.track), "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
                         "secs": seconds, "pos_s": cart_state.position as f64 / SAMPLES_PER_SECOND as f64, "playing": cart_state.playing, "loop": playlist.loops[player][cart],
                         "ready": cart_state.audio.is_some(), "error": cart_state.error,
                         "lufs": levels.map(|levels| levels.loudness), "true_peak_dbtp": levels.map(|levels| levels.true_peak), "matching": state.matching(player, cart).describe(),
@@ -54,7 +61,7 @@ pub fn status() -> Value {
         "playlists": state.playlists.keys().collect::<Vec<_>>(),
         "current": state.current,
         "dirty": state.dirty,
-        "tracks": playlist.tracks,
+        "tracks": playlist.tracks.iter().map(|track| references.shown(track)).collect::<Vec<_>>(),
         "modules": modules,
         "match": state.match_loudness,
         "error": state.error,
@@ -96,7 +103,7 @@ fn devices_of(state: &State, running: bool) -> Vec<wbs_plugin::Device> {
             on: running && !playing.is_empty(),
             writes: vec![flow_id(player)],
             endpoints: vec![format!("/api/carts#pl400-{}", player + 1)],
-            extra: json!({"loaded": loaded, "playing": playing, "tracks": carts.iter().map(|cart| cart.track.clone()).collect::<Vec<_>>()}),
+            extra: json!({"loaded": loaded, "playing": playing, "tracks": carts.iter().map(|cart| state.references.shown(&cart.track)).collect::<Vec<_>>()}),
             ..Default::default()
         });
     }
@@ -121,6 +128,15 @@ fn stock(state: &mut State, samples: &[wbs_samples::Track]) {
         }
     }
     playlist.tracks.extend(waiting);
+}
+
+/// Notes the address of the file that a person picks. The other places of the playlists keep the file that they mean.
+fn pick(state: &mut State, track: &str, address: Option<Address>) {
+    if track.is_empty() {
+        return;
+    }
+    let followed = state.references.pick(track, address);
+    rename_tracks(state, &followed);
 }
 
 /// Tells if `track` is a file of the library or a sample track.
@@ -168,6 +184,11 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             lay(&mut state);
         }
     }
+    // Before the lock: it reads the head of the file that is picked.
+    let mut addresses = {
+        let directory = state().directory.clone();
+        ["track", "add"].map(|key| picked(&directory, body, key))
+    };
     {
         let mut state = state();
         // first, so that one body can set MATCH and start a cart
@@ -206,6 +227,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             if !track.is_empty() && !in_library(&state, &track) {
                 return Err(format!("{track} is not in the library"));
             }
+            pick(&mut state, &track, addresses[0].take());
             let playlist = state.editable_playlist();
             let place = playlist.offsets[player] + cart;
             if playlist.tracks.len() <= place {
@@ -222,6 +244,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             if !in_library(&state, &track) {
                 return Err(format!("{track} is not in the library"));
             }
+            pick(&mut state, &track, addresses[1].take());
             state.editable_playlist().tracks.push(track);
             lay(&mut state);
         }
@@ -279,14 +302,18 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             save(&mut state)?;
         }
         if body.get("rescan").and_then(Value::as_bool) == Some(true) {
-            let (directory, tracks) = (state.directory.clone(), state.carts.iter().flatten().map(|cart| cart.track.clone()).filter(|track| !track.is_empty()).collect());
+            let (directory, mut references, tracks) = (state.directory.clone(), state.references.clone(), tracks(&state));
             drop(state);
             // outside the lock, because these read the disk
-            let (library, files) = (scan(&directory), stamps(&directory, tracks));
+            let library = scan(&directory);
+            let followed = references.follow(&directory, library.iter().map(|item| item.path.as_str()), tracks.iter().map(String::as_str));
+            let files = stamps(&directory, tracks.iter().map(|track| followed.get(track).unwrap_or(track).clone()).collect());
             let mut state = crate::state();
+            follow(&mut state, references, &followed);
             drop_changed(&mut state, &files);
             state.library = library;
             lay(&mut state);
+            seek();
         }
     }
     Ok(status())
