@@ -5,33 +5,13 @@
 use super::*;
 use crate::player::{decoded, drop_changed, mix_cart, stamps};
 use crate::Decoded;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use wbs_fault_detectors::matched::TRUE_PEAK_CEILING;
+use wbs_pass_proof::{watch, Counting, Found};
 
-thread_local! {
-    /// The allocations of this thread. Why: the audio thread must not wait for the memory manager.
-    static ALLOCATIONS: Cell<u64> = const { Cell::new(0) };
-}
-
-/// The memory manager of the system, with a count.
-struct Counting;
-
-// SAFETY: each call goes to the memory manager of the system as it came.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.with(|count| count.set(count.get() + 1));
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        ALLOCATIONS.with(|count| count.set(count.get() + 1));
-        unsafe { System.dealloc(pointer, layout) }
-    }
-}
-
+/// It counts for every test of this program. Why: the audio thread must not wait for the memory manager.
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
@@ -225,11 +205,12 @@ fn a_matched_play_takes_no_memory_on_the_audio_thread() {
     std::fs::remove_file(folder.0.join("take.wav")).unwrap();
     state.push_play(0, 0).unwrap();
     let mut block = [vec![0.0; 240], vec![0.0; 240]];
-    let before = ALLOCATIONS.get();
-    for _ in 0..100 {
-        mix_cart(&mut state.carts[0][0], true, &mut block);
-    }
-    assert_eq!(ALLOCATIONS.get(), before);
+    let found = watch(|| {
+        for _ in 0..100 {
+            mix_cart(&mut state.carts[0][0], true, &mut block);
+        }
+    });
+    assert_eq!(found, Found::NOTHING);
     assert_eq!(state.carts[0][0].position, 24_000);
     assert!(block[0].iter().any(|sample| *sample != 0.0));
 }
