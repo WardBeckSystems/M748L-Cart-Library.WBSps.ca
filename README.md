@@ -255,13 +255,19 @@ The Tap answers on `http://localhost:8467`. The answers below are from a Tap wit
 GET  /api/carts  {running, dir, library: [{path, name, secs}], playlists: [name], current, dirty, tracks: [path],
                   modules: [{flow, offset, compare, carts: [{track, name, secs, pos_s, playing, loop, ready, lufs, true_peak_dbtp,
                   matching: {state, gain_db, plays_at_lufs, held_by_peak, reason}, error}]}], match, error}
-POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}
+POST /api/carts  {"play": [m, c]} (start / stop)   {"play": [m, c], "at": s} (start on the sample s of the media clock)
+                 {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}
+                 {"log": {"player": m, "items": [{"asset": "urn:uuid:…" | "track": p, "title", "transition", "sample_rate",
+                 "markers": {"audio_start": n, "segue_start": n, …}}], "play": true}}   {"log": {"play": true, "at": s}}
+                 {"log": {"stop": true}}   {"log": {"clear": true}}
                  {"select": name}  {"save": true}  {"save_as": name}  {"delete": name}  {"rescan": true}
                  {"add": path}  {"remove": i}  {"move": [i, -1 | 1]}
                  {"match": true | false | "toggle"}  {"compare": m}
 ```
 
-`m` is the PL400 (0 … 3), `c` is the cart (0 … 3). Each POST answers with the new state.
+`m` is the PL400 (0 … 3), `c` is the cart (0 … 3). Each POST answers with the new state. `GET` also gives `starts_at` for each
+cart (the sample that it waits for, or null) and `log`: `{player, flow, state, next, error, items: [{asset, track, title,
+transition, ready, error, frames, start_sample, end_sample, state}]}`.
 
 There are four PL400 players. The captured examples and tables above that show eight players are older.
 
@@ -425,6 +431,43 @@ node tools/module-test.mjs Cart-Library.WBSps.ca
     list. When it saves that list the addresses are gone, and the next start of a newer Tap makes them again.
 - Each PL400 is one stereo 48 kHz MXL flow, `wbs-carts-pl400-<n>`: its four carts added together.
 
+### A start on a sample, and a log that plays by itself
+
+A key starts its cart with the next block that the Tap writes: 5 milliseconds, or 20 at rest. Two more ways start on **one
+sample of the media clock** (the sample count of the flows at 48 kHz, the same that PTP (Precision Time Protocol) time
+gives), inside a block:
+
+- `{"play": [m, c], "at": s}`: the cart is silent until the sample `s`, then plays from its first frame. The key takes the
+  start back. A sample that has passed starts at once.
+- **The log player** (`{"log": …}`, [WBSps.ca-Site-building-tools#165](https://github.com/WardBeckSystems/WBSps.ca-Site-building-tools/issues/165)):
+  1 to 16 items play one after the other into the flow of one PL400, beside its carts. Each item starts on the sample
+  that the cue markers of the item before give:
+
+  **next start = start of this item + (`segue_start` - `audio_start`)**, in samples of the output.
+
+| Marker of an item | What the log player does with it |
+|---|---|
+| `audio_start`, `audio_end` | The first and the last sample that it plays. None: the whole file |
+| `segue_start` | The next item starts here, when it follows by `segue` (or names no transition). None: after the last sample |
+| `segue_end` | From here the item is silent, when the next one came by a segue |
+| `fade_up_end` | The level rises in a straight line from the first sample to here |
+| `fade_down_start` | The level falls in a straight line from here to its last sample |
+| The other markers of `wbs-cue-markers` | Nothing |
+
+- A marker is a sample number at the rate of its file, given as `sample_rate`. It is brought to 48 kHz once, and the part
+  of a sample is dropped. It can be a number, or an object with `sample`.
+- `transition` says how an item follows the one before: `segue`, `play` (after its last sample) or `stop` (the log waits
+  there for the next `{"log": {"play": true}}`).
+- An item names its recording by its address `urn:uuid:…` (the library is looked at first, then the asset catalogue of
+  the Tap is asked) or a file of the library by `track`.
+- Each file is decoded whole into memory first. Nothing plays before every item up to the next `stop` is ready. A marker
+  outside its sound, or before one that it must follow, is refused with its reason in `error` of the item.
+- The rack does not look for markers. The as-run plugin of the Tap sends a part of a day log with the markers that the
+  asset catalogue keeps: `POST /api/as-run {"action": "cart_log", …}`.
+- MATCH does not change an item of the log: it plays as its file is. LOOP and COMPARE are for the carts.
+- Each item is one airing of the as-run log, with the time of its first sample.
+- There is no face for the log yet: it is used by its route.
+
 ## The AUDIENCE and LAFF BOX engines
 
 This crate also plays two more racks. Their faces are in the XTM (`src/views/audience-view.ts`,
@@ -462,6 +505,8 @@ POST /api/laff   one of: {"press": key}  {"release": key}  {"speed": 50 … 200}
 | `rust/src/store.rs` | The disk: the library folder and its scan, carts.json (load and save), and the files that moved |
 | `rust/src/player.rs` | The audio: loads the tracks into the carts (decode threads, cache) and writes the four PL400 flows |
 | `rust/src/api.rs` | GET and POST /api/carts, and the devices list |
+| `rust/src/log_player.rs` | The log player: a short log into one PL400, each item on the sample of its marker |
+| `rust/src/segue.rs` | The cue markers of an item, and the sample on which each item starts |
 | `rust/src/crowd.rs` | The AUDIENCE rack (`/api/crowd`) |
 | `rust/src/laff.rs` | The LAFF BOX (`/api/laff`) |
 | `wbs_fault_detectors::matched` (M458S-Signal-Presence) | The loudness and the true peak of each file, and the MATCH gain (shared with the A/V player) |

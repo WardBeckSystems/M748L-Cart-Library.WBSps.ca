@@ -29,22 +29,30 @@
 //!                   modules: [{flow, offset, compare, carts: [{track, name, `secs`, `pos_s`, playing, loop, ready,
 //!                   `lufs`, `true_peak_dbtp`, matching: {state: "off" | "not measured" | "matched", `gain_db`,
 //!                   `plays_at_lufs`, `held_by_peak`, reason}, error}]}], match, error}
-//! POST /api/carts  {"play": [m, c]} (start / stop)   {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}
+//! POST /api/carts  {"play": [m, c]} (start / stop)   {"play": [m, c], "at": s} (start on the media clock sample s)
+//!                  {"loop": [m, c]}   {"screw": m}   {"assign": [m, c], "track": p}   {"log": {…}} (log_player.rs)
 //!                  {"select": name}  {"save": true}  {"save_as": name}  {"delete": name}  {"rescan": true}
 //!                  {"add": path}  {"remove": i}  {"move": [i, -1 | 1]}
 //!                  {"match": true | false | "toggle"}   {"compare": m} (on / off)
 //! ```
 //!
+//! - A key starts its cart with the next block that is written, 5 milliseconds long. With `at`, the cart starts on that
+//!   sample of the media clock: the same sample count as the PTP (Precision Time Protocol) time of the flows, at 48 kilohertz.
+//! - A short log plays by itself into one PL400, each item on the sample that the cue markers of the one before give
+//!   (log_player.rs, segue.rs).
+//!
 //! Files: this file holds the shared state. store.rs reads the library and keeps the playlists. player.rs loads the
-//! carts and writes the flows. matching.rs sets the gain of each play. api.rs answers /api/carts and lists the devices. plugin.rs plugs it all into the Tap.
+//! carts and writes the flows. log_player.rs plays a log; segue.rs has its arithmetic. matching.rs sets the gain of each play. api.rs answers /api/carts and lists the devices. plugin.rs plugs it all into the Tap.
 
 mod api;
 mod crowd;
 mod decode;
 mod laff;
+mod log_player;
 mod matching;
 mod player;
 mod plugin;
+mod segue;
 mod store;
 pub use api::{devices, post, status};
 pub use player::start;
@@ -125,7 +133,31 @@ struct Cart {
     /// The play position, in frames.
     position: usize,
     playing: bool,
+    /// The media clock sample on which the cart starts by itself. None: it waits for its key.
+    starts_at: Option<u64>,
     error: String,
+}
+
+impl Cart {
+    /// Stops the cart, and takes back a start that waits for its sample.
+    fn halt(&mut self) {
+        self.playing = false;
+        self.starts_at = None;
+    }
+
+    /// Gives how many frames of the block at the media clock sample `cursor` pass before the cart sounds, and starts a
+    /// cart whose sample is in the block. A cart whose sample is later lets all `frames` pass. A sample that has passed
+    /// starts at once: a start is never earlier than its sample.
+    fn lead_in(&mut self, cursor: u64, frames: usize) -> usize {
+        match self.starts_at {
+            Some(sample) if sample >= cursor + frames as u64 => frames,
+            Some(sample) => {
+                (self.starts_at, self.playing, self.position) = (None, true, 0);
+                sample.saturating_sub(cursor) as usize
+            }
+            None => 0,
+        }
+    }
 }
 
 /// Decoded audio. A file of the user keeps 32-bit floating point. A sample track (MP3 (MPEG-1 Audio Layer III), a

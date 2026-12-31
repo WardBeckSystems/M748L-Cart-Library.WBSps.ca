@@ -4,7 +4,7 @@
 //! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API (Application Programming Interface) and the disk.
 //! Used by: lib.rs (`start`), api.rs (`lay`, `STARTED`).
 
-mod as_run;
+pub(crate) mod as_run;
 
 use crate::store::stamp;
 use crate::{decode, flow_id, matching, state, Cart, Decoded, Pcm, Stamp, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
@@ -38,7 +38,7 @@ pub(crate) fn rename_cache(followed: &Followed) {
 
 /// Runs `decode`, and gives an error when it panics. Why: a damaged file can make a decoder panic. The track then stayed
 /// marked as "decoding", and nothing loaded it again.
-fn guarded<Decoded>(decode: impl FnOnce() -> Result<Decoded, String>) -> Result<Decoded, String> {
+pub(crate) fn guarded<Decoded>(decode: impl FnOnce() -> Result<Decoded, String>) -> Result<Decoded, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| Err("the decoder failed: the file is damaged".into()))
 }
 
@@ -140,6 +140,9 @@ pub(crate) fn drop_changed(state: &mut State, files: &HashMap<String, Stamp>) {
     }
 }
 
+/// The name of the carts in the as-run log, for the log player.
+pub(crate) const AS_RUN_PLAYER: &str = as_run::PLAYER;
+
 /// True after `start` ran. Why: the API reports `running`, and the devices are on only while the rack runs.
 pub(crate) static STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -158,15 +161,23 @@ pub fn start() {
 
 /// Gives the TAI (International Atomic Time) clock as a sample count at `SAMPLE_RATE`. Why: the flows are written at
 /// TAI sample positions.
-fn now_sample() -> u64 {
+pub(crate) fn now_sample() -> u64 {
     (current_tai_nanoseconds() as u128 * SAMPLES_PER_SECOND as u128 / 1_000_000_000) as u64
 }
 
 /// Adds one playing cart into one stereo block, and moves its play position. At the end of the track, a looping cart
 /// starts again; a cart that does not loop stops.
 ///
-/// Why: the track length and the block length are different numbers, so each one has its own name.
+/// Why: the track length and the block length are different numbers, so each one has its own name. The tests call it;
+/// the players call `mix_cart_from`.
+#[cfg(test)]
 pub(crate) fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2]) {
+    mix_cart_from(cart, looping, output, 0);
+}
+
+/// Does what `mix_cart` does, from the frame `lead` of the block. Why: a cart that starts on a sample of the media clock
+/// leaves the frames before that sample as they are.
+pub(crate) fn mix_cart_from(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2], lead: usize) {
     if !cart.playing {
         return;
     }
@@ -179,7 +190,7 @@ pub(crate) fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2
         return;
     }
     let [left, right] = output;
-    for (left_sample, right_sample) in left.iter_mut().zip(right.iter_mut()) {
+    for (left_sample, right_sample) in left.iter_mut().zip(right.iter_mut()).skip(lead) {
         if cart.position >= track_frames {
             cart.position = 0;
             if !looping {
@@ -196,10 +207,11 @@ pub(crate) fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2
 /// Plays each PL400 into its stereo block for `frames` frames from the TAI sample `cursor`, and tells `watch` what was played.
 fn mix_players(state: &mut State, watch: &mut as_run::Watch, cursor: u64, frames: usize, outputs: &mut [[Vec<f64>; 2]]) {
     let loops = state.playlist().loops;
-    let time = wbs_as_run::time_of_sample(cursor, SAMPLE_RATE);
     for (player, output) in outputs.iter_mut().enumerate() {
         for (place, cart) in state.carts[player].iter_mut().enumerate() {
-            watch.mix(player, place, cart, frames, time, |cart| mix_cart(cart, loops[player][place], output));
+            let lead = cart.lead_in(cursor, frames);
+            let time = wbs_as_run::time_of_sample(cursor + lead as u64, SAMPLE_RATE);
+            watch.mix(player, place, cart, frames - lead, time, |cart| mix_cart_from(cart, loops[player][place], output, lead));
         }
     }
 }
@@ -237,6 +249,7 @@ fn write_loop() {
         let frames = (now - cursor).min(LARGEST_BLOCK) as usize;
         let mut outputs: Vec<[Vec<f64>; 2]> = (0..PLAYERS).map(|_| [vec![0.0; frames], vec![0.0; frames]]).collect();
         mix_players(&mut state(), &mut watch, cursor, frames, &mut outputs);
+        crate::log_player::mix(cursor, &mut outputs);
         let heard = outputs.iter().any(|output| output.iter().any(|channel| channel.iter().any(|sample| sample.abs() > 1e-5)));
         for (flow, out) in flows.iter().zip(outputs) {
             wbs_mxl::write_planar_at(flow, cursor, &out);
@@ -298,6 +311,51 @@ mod tests {
         mix_cart(&mut cart, true, &mut output);
         assert_eq!(output[0], [1.0, 2.0, 1.0, 2.0, 1.0]);
         assert!(cart.playing);
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    /// A cart of PL400 #1 with a track of ten frames: the left sample is the frame number plus one.
+    fn rack() -> State {
+        let mut state = State::empty();
+        let samples = (0..10).flat_map(|frame| [frame as f32 + 1.0, -(frame as f32 + 1.0)]).collect();
+        state.carts[0][0] = Cart { track: "exact/ten.wav".into(), audio: Some(Arc::new(Decoded { samples: Pcm::Float(samples), stamp: None, levels: OnceLock::new() })), ..Default::default() };
+        state
+    }
+
+    fn pass(state: &mut State, watch: &mut as_run::Watch, cursor: u64, frames: usize) -> Vec<f64> {
+        let mut outputs: Vec<[Vec<f64>; 2]> = (0..PLAYERS).map(|_| [vec![0.0; frames], vec![0.0; frames]]).collect();
+        mix_players(state, watch, cursor, frames, &mut outputs);
+        outputs[0][0].clone()
+    }
+
+    /// WardBeckSystems/WBSps.ca-Site-building-tools#165: a start is on a sample of the media clock, inside a block.
+    #[test]
+    fn a_cart_starts_on_its_sample_and_not_on_a_block() {
+        as_run::tests::told("exact");
+        let (mut state, mut watch) = (rack(), as_run::Watch::new());
+        state.start_at(0, 0, 1_003).unwrap();
+        assert_eq!(pass(&mut state, &mut watch, 990, 10), [0.0; 10], "its sample is not in this block");
+        assert!(!state.carts[0][0].playing && state.carts[0][0].starts_at == Some(1_003));
+        assert_eq!(pass(&mut state, &mut watch, 1_000, 5), [0.0, 0.0, 0.0, 1.0, 2.0], "three frames pass, then its first frame");
+        assert_eq!(pass(&mut state, &mut watch, 1_005, 3), [3.0, 4.0, 5.0]);
+        assert_eq!(pass(&mut state, &mut watch, 1_008, 8), [6.0, 7.0, 8.0, 9.0, 10.0, 0.0, 0.0, 0.0]);
+        let notes = as_run::tests::told("exact");
+        assert_eq!(notes.iter().map(|note| (note.event, note.played_samples)).collect::<Vec<_>>(), [(wbs_as_run::Event::Started, 0), (wbs_as_run::Event::Ended, 10)]);
+        assert_eq!(notes[0].started, wbs_as_run::time_of_sample(1_003, SAMPLE_RATE), "the as-run log has the sample, not the block");
+
+        // A sample that has passed starts at once, and the key takes back a start that waits.
+        state.start_at(0, 0, 5).unwrap();
+        assert_eq!(pass(&mut state, &mut watch, 2_000, 2), [1.0, 2.0]);
+        state.start_at(0, 0, 9_000).unwrap();
+        assert!(!state.carts[0][0].playing, "it is silent until its sample");
+        state.push_play(0, 0).unwrap();
+        assert_eq!((state.carts[0][0].starts_at, state.carts[0][0].playing), (None, false));
+        assert_eq!(pass(&mut state, &mut watch, 9_000, 2), [0.0, 0.0]);
+        as_run::tests::told("exact");
     }
 }
 

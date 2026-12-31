@@ -12,7 +12,7 @@ use wbs_pass_proof::{watch, Found};
 
 /// Gives the notes since the last call whose file is in the folder `folder`. The queue of the program is one: the notes
 /// of the other tests are kept for them.
-fn told(folder: &str) -> Vec<Note> {
+pub(crate) fn told(folder: &str) -> Vec<Note> {
     static RECEIVER: OnceLock<Mutex<(std::sync::mpsc::Receiver<Note>, Vec<Note>)>> = OnceLock::new();
     let mut kept = RECEIVER.get_or_init(|| Mutex::new((wbs_as_run::attach().unwrap(), Vec::new()))).lock().unwrap_or_else(PoisonError::into_inner);
     let (receiver, notes) = &mut *kept;
@@ -22,7 +22,7 @@ fn told(folder: &str) -> Vec<Note> {
     own
 }
 
-fn noise(frames: usize, seed: u32) -> Arc<Decoded> {
+pub(crate) fn noise(frames: usize, seed: u32) -> Arc<Decoded> {
     let mut state = seed;
     let samples = (0..frames * 2)
         .map(|_| {
@@ -36,7 +36,7 @@ fn noise(frames: usize, seed: u32) -> Arc<Decoded> {
 }
 
 fn cart(track: &str, frames: usize, playing: bool) -> Cart {
-    Cart { track: track.into(), audio: Some(noise(frames, frames as u32 + 7)), matching: Matching::default(), position: 0, playing, error: String::new() }
+    Cart { track: track.into(), audio: Some(noise(frames, frames as u32 + 7)), matching: Matching::default(), position: 0, playing, starts_at: None, error: String::new() }
 }
 
 /// A rack with three carts that play: one to its end, one that loops, one that is long.

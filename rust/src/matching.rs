@@ -10,7 +10,7 @@
 //!
 //! Why a separate file: the rule is apart from the audio loop and from the requests. Used by: api.rs, player.rs, lib.rs.
 
-use crate::{State, CARTS, SAMPLE_RATE};
+use crate::{Cart, State, CARTS, SAMPLE_RATE};
 use serde_json::{json, Value};
 use std::sync::{Mutex, PoisonError};
 use wbs_fault_detectors::matched::{common_loudness, measure_stereo, Levels, Match, TARGET_LOUDNESS};
@@ -85,10 +85,14 @@ impl State {
         if self.carts[player][cart].track.is_empty() {
             return Err("an empty cart: pick a track on its screen".into());
         }
+        // A cart that waits for its sample: the key takes the start back.
+        if self.carts[player][cart].starts_at.take().is_some() {
+            return Ok(());
+        }
         let starts = !self.carts[player][cart].playing;
         let matching = self.matching(player, cart);
         if starts && self.compare[player] {
-            self.carts[player].iter_mut().for_each(|other| other.playing = false);
+            self.carts[player].iter_mut().for_each(Cart::halt);
         }
         let pushed = &mut self.carts[player][cart];
         pushed.playing = starts;
@@ -99,11 +103,27 @@ impl State {
         Ok(())
     }
 
+    /// Makes the cart start from its first frame on the media clock sample `sample`, at the gain that MATCH gives it
+    /// now. Until then it is silent. In COMPARE, the cart that plays stops now.
+    pub(crate) fn start_at(&mut self, player: usize, cart: usize, sample: u64) -> Result<(), String> {
+        if self.carts[player][cart].track.is_empty() {
+            return Err("an empty cart: pick a track on its screen".into());
+        }
+        self.carts[player][cart].halt();
+        let matching = self.matching(player, cart);
+        if self.compare[player] {
+            self.carts[player].iter_mut().for_each(Cart::halt);
+        }
+        let armed = &mut self.carts[player][cart];
+        (armed.matching, armed.position, armed.starts_at) = (matching, 0, Some(sample));
+        Ok(())
+    }
+
     /// The COMPARE key of PL400 `player`. Its carts stop when it goes on, because they may play at other loudnesses.
     pub(crate) fn push_compare(&mut self, player: usize) {
         self.compare[player] = !self.compare[player];
         if self.compare[player] {
-            self.carts[player].iter_mut().for_each(|cart| cart.playing = false);
+            self.carts[player].iter_mut().for_each(Cart::halt);
         }
     }
 }
