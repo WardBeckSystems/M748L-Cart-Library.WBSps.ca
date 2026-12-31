@@ -11,7 +11,7 @@ publish = false
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 # the BS.1770 loudness and true peak of each cart file, and its MATCH gain (wbs_fault_detectors::matched)
-wbs-fault-detectors = { git = "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca", rev = "26956a62f95695d73d24e154d3117aacdb14f2ae" }
+wbs-fault-detectors = { git = "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca", rev = "f3d8288ce91bebff51bfff84ad7c6e31b8e66fd7" }
 # the address of a cart file, which stays when the file moves (WardBeckSystems/WBSps.ca-Site-building-tools#149)
 wbs-asset-address = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "b25a5814d7f07dda232033c7d066e7d1c7b86202" }
 # what is really played, for the as-run log of the Tap (WardBeckSystems/WBSps.ca-Site-building-tools#169)

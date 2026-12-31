@@ -1469,7 +1469,7 @@ dependencies = [
 [[package]]
 name = "wbs-fault-detectors"
 version = "26.12.30"
-source = "git+https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca?rev=26956a62f95695d73d24e154d3117aacdb14f2ae#26956a62f95695d73d24e154d3117aacdb14f2ae"
+source = "git+https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca?rev=f3d8288ce91bebff51bfff84ad7c6e31b8e66fd7#f3d8288ce91bebff51bfff84ad7c6e31b8e66fd7"
 dependencies = [
  "serde_json",
 ]
