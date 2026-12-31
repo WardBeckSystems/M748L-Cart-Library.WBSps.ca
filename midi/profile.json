@@ -30,40 +30,65 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State",
+        "X-State",
+        "X-ParameterList",
+        "X-Blocks",
         "X-Blocks"
       ],
       "parameters": [
         {
           "path": "carts/N/N/loop",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "carts/N/N/loop/toggle",
+          "group": "parameter",
           "kind": "action"
         },
         {
+          "path": "carts/N/N/matching",
+          "group": "parameter",
+          "kind": "text"
+        },
+        {
           "path": "carts/N/N/play",
+          "group": "parameter",
           "kind": "action"
         },
         {
           "path": "carts/N/N/playing",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "carts/N/N/track",
+          "group": "parameter",
           "kind": "text"
         },
         {
+          "path": "carts/N/compare",
+          "group": "parameter",
+          "kind": "bool"
+        },
+        {
+          "path": "carts/N/compare/toggle",
+          "group": "parameter",
+          "kind": "action"
+        },
+        {
           "path": "carts/N/screw",
+          "group": "parameter",
           "kind": "action"
         },
         {
           "path": "carts/match",
+          "group": "parameter",
           "kind": "bool"
         },
         {
           "path": "carts/match/toggle",
+          "group": "parameter",
           "kind": "action"
         }
       ],
