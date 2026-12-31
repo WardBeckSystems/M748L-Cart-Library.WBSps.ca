@@ -4,7 +4,7 @@
   "path": "SUB MODULE - Cart-Library.WBSps.ca",
   "shell": {
     "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
-    "commit": "d7855b03d3ea590b244603b2b699bb0d1f0e24db"
+    "commit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7"
   },
   "takes": {
     "shell": [
