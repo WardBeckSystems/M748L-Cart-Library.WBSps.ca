@@ -227,15 +227,16 @@ fn decode_missing(state: &mut State) {
     let mut wanted: Vec<String> = state.slots.iter().flatten().filter(|slot| !slot.track.is_empty() && slot.audio.is_none() && slot.error.is_empty()).map(|slot| slot.track.clone()).collect();
     wanted.sort();
     wanted.dedup();
+    // `join` keeps an absolute path as it is
+    let wanted: Vec<(String, decode::Claim)> = wanted.into_iter().filter_map(|track| decode::claim(folder.join(&track)).map(|claim| (track, claim))).collect();
     if wanted.is_empty() {
         return;
     }
     std::thread::Builder::new()
         .name("crowd-decode".into())
         .spawn(move || {
-            for track in wanted {
-                // `join` keeps an absolute path as it is
-                let decoded = decode::decode(&folder.join(&track), SAMPLE_RATE).map(Arc::new);
+            for (track, claim) in wanted {
+                let decoded = decode::decode(claim.path(), SAMPLE_RATE).map(Arc::new);
                 let mut state = self::state();
                 if state.folder() != folder {
                     return;
@@ -330,6 +331,9 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             let (player, slot) = place("assign", &state)?;
             let track = body.get("track").and_then(Value::as_str).unwrap_or("").to_string();
             if !track.is_empty() {
+                if !state.library.iter().any(|item| item.path == track) {
+                    return Err(format!("{track} is not in the library"));
+                }
                 let followed = state.references.pick(&track, address);
                 state.rename_tracks(&followed);
             }
@@ -450,6 +454,16 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key takes a track of the library only, not any file of the disk.
+    #[test]
+    fn a_key_takes_a_track_of_the_library_only() {
+        for track in ["/etc/hostname", "../../elsewhere.wav"] {
+            let asked = json!({"assign": [0, 0], "track": track});
+            assert!(post(asked.as_object().unwrap()).unwrap_err().contains("not in the library"));
+        }
+        assert_eq!(state().slots[0][0].track, "");
+    }
 
     #[test]
     fn a_sweet_file_fills_the_keys_in_order() {

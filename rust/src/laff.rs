@@ -182,15 +182,16 @@ fn decode_missing(state: &State) {
     let mut wanted: Vec<String> = state.keys.iter().filter(|key| !key.track.is_empty() && key.audio.is_none() && key.error.is_empty()).map(|key| key.track.clone()).collect();
     wanted.sort();
     wanted.dedup();
+    // `join` keeps an absolute path as it is
+    let wanted: Vec<(String, decode::Claim)> = wanted.into_iter().filter_map(|track| decode::claim(folder.join(&track)).map(|claim| (track, claim))).collect();
     if wanted.is_empty() {
         return;
     }
     std::thread::Builder::new()
         .name("laff-decode".into())
         .spawn(move || {
-            for track in wanted {
-                // `join` keeps an absolute path as it is
-                let decoded = decode::decode(&folder.join(&track), SAMPLE_RATE).map(Arc::new);
+            for (track, claim) in wanted {
+                let decoded = decode::decode(claim.path(), SAMPLE_RATE).map(Arc::new);
                 for key in self::state().keys.iter_mut().filter(|key| key.track == track) {
                     match &decoded {
                         Ok(audio) => key.audio = Some(audio.clone()),
@@ -259,6 +260,9 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             let key = number("assign")?;
             let track = body.get("track").and_then(Value::as_str).unwrap_or("").to_string();
             if !track.is_empty() {
+                if !state.library.iter().any(|item| item.path == track) {
+                    return Err(format!("{track} is not in the library"));
+                }
                 let followed = state.references.pick(&track, address);
                 state.rename_tracks(&followed);
             }
@@ -328,6 +332,16 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key takes a track of the library only, not any file of the disk.
+    #[test]
+    fn a_key_takes_a_track_of_the_library_only() {
+        for track in ["/etc/hostname", "../../elsewhere.wav"] {
+            let asked = json!({"assign": 0, "track": track});
+            assert!(post(asked.as_object().unwrap()).unwrap_err().contains("not in the library"));
+        }
+        assert_eq!(state().keys[0].track, "");
+    }
 
     #[test]
     fn a_key_sounds_and_the_clutch_holds_its_place() {

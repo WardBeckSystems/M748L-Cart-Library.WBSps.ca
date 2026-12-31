@@ -36,6 +36,12 @@ pub(crate) fn rename_cache(followed: &Followed) {
     cache.extend(moved.into_iter().map(|(new, audio)| (new.clone(), audio)));
 }
 
+/// Runs `decode`, and gives an error when it panics. Why: a damaged file can make a decoder panic. The track then stayed
+/// marked as "decoding", and nothing loaded it again.
+fn guarded<Decoded>(decode: impl FnOnce() -> Result<Decoded, String>) -> Result<Decoded, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| Err("the decoder failed: the file is damaged".into()))
+}
+
 /// Gives the library paths that a thread decodes now. Why: a path is decoded only once at a time.
 fn decoding() -> MutexGuard<'static, HashSet<String>> {
     static DECODING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -95,7 +101,7 @@ pub(crate) fn decoded(track: &str, full: &Path) -> Result<Decoded, String> {
 /// Decodes `track` and gives it to its carts, which can then play it. Then measures it, once for each file and outside
 /// the state lock. Why in this order: a long file takes seconds to measure, and until then it plays unmatched.
 fn load(track: &str, full: &Path) {
-    let result = decoded(track, full).map(Arc::new);
+    let result = guarded(|| decoded(track, full)).map(Arc::new);
     decoding().remove(track);
     {
         let mut state = crate::state();
@@ -292,5 +298,16 @@ mod tests {
         mix_cart(&mut cart, true, &mut output);
         assert_eq!(output[0], [1.0, 2.0, 1.0, 2.0, 1.0]);
         assert!(cart.playing);
+    }
+}
+
+#[cfg(test)]
+mod decoder_tests {
+    use super::*;
+
+    #[test]
+    fn a_decoder_that_panics_gives_an_error() {
+        assert_eq!(guarded(|| Ok(1)), Ok(1));
+        assert!(guarded::<u8>(|| panic!("damaged")).unwrap_err().contains("damaged"));
     }
 }
