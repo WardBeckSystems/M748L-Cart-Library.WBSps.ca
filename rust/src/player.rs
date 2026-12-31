@@ -24,6 +24,12 @@ fn cache() -> MutexGuard<'static, HashMap<String, Arc<Decoded>>> {
     CACHE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Runs `decode`, and gives an error when it panics. Why: a damaged file can make a decoder panic. The track then stayed
+/// marked as "decoding", and nothing loaded it again.
+fn guarded<Decoded>(decode: impl FnOnce() -> Result<Decoded, String>) -> Result<Decoded, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode)).unwrap_or_else(|_| Err("the decoder failed: the file is damaged".into()))
+}
+
 /// Gives the library paths that a thread decodes now. Why: a path is decoded only once at a time.
 fn decoding() -> MutexGuard<'static, HashSet<String>> {
     static DECODING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -63,11 +69,13 @@ pub(crate) fn lay(state: &mut State) {
             .spawn(move || {
                 // a file of the user comes first; a sample track comes from memory and is kept as 16-bit integers
                 // measured here, once for each file, outside the state lock
-                let decoded = if !full.is_file() && wbs_samples::is_sample(&track) {
-                    wbs_samples::fetch(&track).and_then(|file| decode::decode_bytes(file, &full, SAMPLE_RATE)).map(|samples| Decoded::measured(samples).compacted())
-                } else {
-                    decode::decode(&full, SAMPLE_RATE).map(Decoded::measured)
-                };
+                let decoded = guarded(|| {
+                    if !full.is_file() && wbs_samples::is_sample(&track) {
+                        wbs_samples::fetch(&track).and_then(|file| decode::decode_bytes(file, &full, SAMPLE_RATE)).map(|samples| Decoded::measured(samples).compacted())
+                    } else {
+                        decode::decode(&full, SAMPLE_RATE).map(Decoded::measured)
+                    }
+                });
                 decoding().remove(&track);
                 let mut state = crate::state();
                 match decoded {
@@ -237,5 +245,16 @@ mod tests {
         mix_cart(&mut cart, true, &mut output);
         assert_eq!(output[0], [1.0, 2.0, 1.0, 2.0, 1.0]);
         assert!(cart.playing);
+    }
+}
+
+#[cfg(test)]
+mod decoder_tests {
+    use super::*;
+
+    #[test]
+    fn a_decoder_that_panics_gives_an_error() {
+        assert_eq!(guarded(|| Ok(1)), Ok(1));
+        assert!(guarded::<u8>(|| panic!("damaged")).unwrap_err().contains("damaged"));
     }
 }
