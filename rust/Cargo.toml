@@ -11,24 +11,24 @@ publish = false
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 # the BS.1770 loudness and true peak of each cart file, and its MATCH gain (wbs_fault_detectors::matched)
-wbs-fault-detectors = { git = "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca", rev = "dc43938ffb25ea4dd39c814afe9ec9b2ed5cbd13" }
+wbs-fault-detectors = { git = "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca", rev = "f8ce130eecb6f410f184b6005df7a4516550e67c" }
 # the address of a cart file, which stays when the file moves (WardBeckSystems/WBSps.ca-Site-building-tools#149)
-wbs-asset-address = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "745043566f7f48c410e76eb58b85600eb1b9ca15" }
+wbs-asset-address = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
 # what is really played, for the as-run log of the Tap (WardBeckSystems/WBSps.ca-Site-building-tools#169)
-wbs-as-run = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
-wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
-wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
-wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
+wbs-as-run = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
+wbs-log = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
+wbs-mxl = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
+wbs-plugin = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
 # the sample-track library on the web, kept in memory (Tap utils/samples)
-wbs-samples = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
+wbs-samples = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
 # every cart file decoded here, pure Rust on Linux / Windows / macOS: WAV, AIFF, FLAC, MP3, AAC / M4A, ALAC, Ogg Vorbis
 symphonia = { version = "0.5", default-features = false, features = ["wav", "aiff", "pcm", "adpcm", "flac", "mp3", "aac", "isomp4", "alac", "ogg", "vorbis"] }
 # RF64, BW64 and WAVE files of more than 26 channels, which symphonia cannot read
-wbs-wave = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
+wbs-wave = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
 
 [dev-dependencies]
 # the proof that the as-run hook takes no memory and opens no file in the audio pass
-wbs-pass-proof = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
+wbs-pass-proof = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
 
 [build-dependencies]
-wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "4ba9391f3c3f546c5102d9ca23e4334a041bc69a" }
+wbs-plugin-build = { git = "https://github.com/WardBeckSystems/Ward-Beck-Module-Core", rev = "f330fde46c136f02f7dd2417459c80ca3eb22f76" }
