@@ -153,7 +153,7 @@ export function libraryClick(clickEvent: Event, redraw: () => void): boolean {
   if (button.dataset.clMatch !== undefined) { void carts.send({ match: !state.match }); return true; }
   if (button.dataset.clSave !== undefined) { void carts.send({ save: true }); return true; }
   if (button.dataset.clSaveAs !== undefined) {
-    openDotKeyboard({ title: 'PLAYLIST', value: state.current, max: COLUMNS, words: state.playlists, done: (name) => { if (name) void carts.send({ save_as: name }); } });
+    openDotKeyboard({ title: 'PLAYLIST', value: state.current, maximum: COLUMNS, words: state.playlists, done: (name) => { if (name) void carts.send({ save_as: name }); } });
     return true;
   }
   if (button.dataset.clDelete !== undefined) {
