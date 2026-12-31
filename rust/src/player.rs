@@ -4,6 +4,8 @@
 //! Why a separate file: the audio (decode threads and the write loop) is one job, apart from the API (Application Programming Interface) and the disk.
 //! Used by: lib.rs (`start`), api.rs (`lay`, `STARTED`).
 
+mod as_run;
+
 use crate::store::stamp;
 use crate::{decode, flow_id, matching, state, Cart, Decoded, Pcm, Stamp, State, CARTS, PLAYERS, SAMPLE_RATE, SAMPLES_PER_SECOND};
 use std::collections::{HashMap, HashSet};
@@ -128,6 +130,7 @@ pub fn start() {
     if STARTED.swap(true, Ordering::AcqRel) {
         return;
     }
+    wbs_as_run::open(as_run::PLAYER, crate::library_directory());
     lay(&mut state());
     std::thread::Builder::new().name("carts".into()).spawn(write_loop).ok();
 }
@@ -169,6 +172,17 @@ pub(crate) fn mix_cart(cart: &mut Cart, looping: bool, output: &mut [Vec<f64>; 2
     }
 }
 
+/// Plays each PL400 into its stereo block for `frames` frames from the TAI sample `cursor`, and tells `watch` what was played.
+fn mix_players(state: &mut State, watch: &mut as_run::Watch, cursor: u64, frames: usize, outputs: &mut [[Vec<f64>; 2]]) {
+    let loops = state.playlist().loops;
+    let time = wbs_as_run::time_of_sample(cursor, SAMPLE_RATE);
+    for (player, output) in outputs.iter_mut().enumerate() {
+        for (place, cart) in state.carts[player].iter_mut().enumerate() {
+            watch.mix(player, place, cart, frames, time, |cart| mix_cart(cart, loops[player][place], output));
+        }
+    }
+}
+
 /// Opens the four PL400 flows and writes them forever: each pass adds the playing carts of each PL400 into one
 /// stereo block, then writes it at the TAI position.
 ///
@@ -189,6 +203,7 @@ fn write_loop() {
     // (Ward-Beck-Audio-Tap#38). Why: the PL400s wrote silence 200 times a second with nothing playing. A cart that
     // starts at rest sounds at most one rest (20 milliseconds) late.
     let mut sound = Instant::now();
+    let mut watch = as_run::Watch::new();
     loop {
         let now = now_sample();
         if now <= cursor || now - cursor > LARGEST_BLOCK * 4 {
@@ -200,15 +215,7 @@ fn write_loop() {
         }
         let frames = (now - cursor).min(LARGEST_BLOCK) as usize;
         let mut outputs: Vec<[Vec<f64>; 2]> = (0..PLAYERS).map(|_| [vec![0.0; frames], vec![0.0; frames]]).collect();
-        {
-            let mut state = state();
-            let loops = state.playlist().loops;
-            for (player, out) in outputs.iter_mut().enumerate() {
-                for cart in 0..CARTS {
-                    mix_cart(&mut state.carts[player][cart], loops[player][cart], out);
-                }
-            }
-        }
+        mix_players(&mut state(), &mut watch, cursor, frames, &mut outputs);
         let heard = outputs.iter().any(|output| output.iter().any(|channel| channel.iter().any(|sample| sample.abs() > 1e-5)));
         for (flow, out) in flows.iter().zip(outputs) {
             wbs_mxl::write_planar_at(flow, cursor, &out);
