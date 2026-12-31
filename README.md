@@ -193,13 +193,7 @@ Hold the model number M748L for 0.6 s: the board opens.
 <!-- made:use -->
 Open the XTM at [#carts](https://xtm.wbsps.ca/#carts). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
 
-1. SET sound files in your folder Music/Carts.
-2. PUSH RESCAN to read that folder.
-3. PICK a file in LIBRARY.
-4. PUSH ADD to put it in TRACKS.
-5. PUSH UP or DOWN to move it.
-6. PUSH SAVE to keep the PLAYLIST.
-7. WATCH SAVE go dark. The playlist is kept.
+The steps of each job are in the [Manual](#manual).
 <!-- /made:use -->
 
 Put your audio files in `~/Music/Carts` on the computer of the Audio Tap. Open **PLAYOUT → CARTS** in the XTM.
