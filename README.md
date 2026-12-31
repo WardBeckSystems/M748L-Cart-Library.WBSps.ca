@@ -349,12 +349,22 @@ node tools/module-test.mjs Cart-Library.WBSps.ca
 - It plays WAV (also RF64 and BW64, the forms above 4 GB), AIFF, FLAC, MP3, AAC / M4A, ALAC and Ogg Vorbis (symphonia). It decodes each file into memory at
   48 kHz stereo when a cart takes it.
 - The playlists are in `carts.json`, next to the log of the Tap. A playlist pick, SAVE, SAVE AS and DELETE write it.
+- **A playlist follows its files.** `carts.json` keeps the path of each file (`tracks`) and beside it its address (`assets`:
+  `{track, address: "urn:uuid:…"}`), made from the UUID (Universally Unique Identifier) in the file. So a file that was moved
+  or renamed is found again at RESCAN and at the start, and the same list opens on another computer. The library is looked at
+  first, then the asset catalogue of the Tap is asked. A cart that plays goes on.
+  - Another file at the old place is not taken for it: the cart stays empty, and `error` says so. Pick the file again to use it.
+  - A file that is not there now keeps its place in the list, and comes back when its drive does.
+  - A file without a UUID keeps only its path.
+  - An older list gets its addresses at the first start; its paths do not change. An older Tap reads the paths of a newer
+    list. When it saves that list the addresses are gone, and the next start of a newer Tap makes them again.
 - Each PL400 is one stereo 48 kHz MXL flow, `wbs-carts-pl400-<n>`: its four carts added together.
 
 ## The AUDIENCE and LAFF BOX engines
 
 This crate also plays two more racks. Their faces are in the XTM (`src/views/audience-view.ts`,
-`src/views/laff-box-view.ts`). The sounds are your own files. A `.sweet.wbs.json` file says which file each key plays.
+`src/views/laff-box-view.ts`). The sounds are your own files. A `.sweet.wbs.json` file says which file each key plays. It
+follows its files in the same way as a playlist: `assets` in it has their addresses.
 
 **AUDIENCE**: nine players, each a stereo 48 kHz flow `wbs-crowd-<n>`. Five play loops, two play laughs and two play
 hoots. The folder is `~/Music/Audience` (or `WBS_AUDIENCE_DIR`), with one folder for each audience.
@@ -384,7 +394,7 @@ POST /api/laff   one of: {"press": key}  {"release": key}  {"speed": 50 … 200}
 | `web/LIBRARY.ts` | The XTM face and its keys (`libraryHtml`, `paintLibrary`, `libraryClick`) |
 | `web/library.css` | The look of the face |
 | `rust/src/lib.rs` | The crate root: the shared state (playlists, carts, library), the constants and `flow_id` |
-| `rust/src/store.rs` | The disk: the library folder and its scan, carts.json (load and save) |
+| `rust/src/store.rs` | The disk: the library folder and its scan, carts.json (load and save), and the files that moved |
 | `rust/src/player.rs` | The audio: loads the tracks into the carts (decode threads, cache) and writes the four PL400 flows |
 | `rust/src/api.rs` | GET and POST /api/carts, and the devices list |
 | `rust/src/crowd.rs` | The AUDIENCE rack (`/api/crowd`) |

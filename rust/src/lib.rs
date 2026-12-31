@@ -181,6 +181,8 @@ struct State {
     error: String,
     /// True when the sample tracks were put in the empty places one time (`stock`). SAVE keeps it.
     stocked: bool,
+    /// The address of each file of the playlists. A track whose file is not found is its address, not a path.
+    references: wbs_asset_address::References,
 }
 
 impl State {

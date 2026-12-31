@@ -91,7 +91,7 @@ fn hop_of(state: &crate::State, player: usize) -> wbs_plugin::path::Hop {
     let player_number = player + 1;
     let carts: Vec<String> = (0..crate::CARTS)
         .filter(|&cart| !state.carts[player][cart].track.is_empty())
-        .map(|cart| format!("CART {} {}", cart + 1, state.carts[player][cart].track))
+        .map(|cart| format!("CART {} {}", cart + 1, state.references.shown(&state.carts[player][cart].track)))
         .collect();
     let held = if carts.is_empty() { "no cart loaded".to_string() } else { carts.join(", ") };
     wbs_plugin::path::Hop::new()

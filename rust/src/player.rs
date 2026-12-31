@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
+use wbs_asset_address::Followed;
 use wbs_mxl::{current_tai_nanoseconds, engine, MxlFlow};
 
 /// The largest block that the write loop writes at one time: 100 milliseconds of samples.
@@ -26,6 +27,13 @@ fn cache() -> MutexGuard<'static, HashMap<String, Arc<Decoded>>> {
     CACHE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Keeps the decoded files by their new tracks.
+pub(crate) fn rename_cache(followed: &Followed) {
+    let mut cache = cache();
+    let moved: Vec<(&String, Arc<Decoded>)> = followed.iter().filter_map(|(old, new)| Some((new, cache.remove(old)?))).collect();
+    cache.extend(moved.into_iter().map(|(new, audio)| (new.clone(), audio)));
+}
+
 /// Gives the library paths that a thread decodes now. Why: a path is decoded only once at a time.
 fn decoding() -> MutexGuard<'static, HashSet<String>> {
     static DECODING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -37,10 +45,11 @@ fn decoding() -> MutexGuard<'static, HashSet<String>> {
 ///
 /// Why: each change of the playlist (screw, assign, add, remove, move, select, rescan) must reach the carts.
 pub(crate) fn lay(state: &mut State) {
-    let mut want: Vec<String> = Vec::new();
+    let (mut want, mut found): (Vec<String>, Vec<String>) = Default::default();
     for player in 0..PLAYERS {
         for cart in 0..CARTS {
             let track = state.playlist().track(player, cart).to_string();
+            let problem = state.references.problem(&track);
             let cart = &mut state.carts[player][cart];
             if cart.track != track {
                 *cart = Cart { track: track.clone(), ..Default::default() };
@@ -50,11 +59,16 @@ pub(crate) fn lay(state: &mut State) {
                     cart.error.clear();
                     cart.audio = cache().get(&track).cloned();
                 }
-                want.push(track);
+                match problem {
+                    Some(problem) if cart.audio.is_none() => cart.error = problem,
+                    // Its file is not found. The audio that a cart still has stays in the cache.
+                    Some(_) => found.push(track),
+                    None => want.push(track),
+                }
             }
         }
     }
-    cache().retain(|path, _| want.contains(path));
+    cache().retain(|path, _| want.contains(path) || found.contains(path));
     for track in want {
         if cache().contains_key(&track) || !decoding().insert(track.clone()) {
             continue;
@@ -129,6 +143,7 @@ pub fn start() {
         return;
     }
     lay(&mut state());
+    crate::store::seek();
     std::thread::Builder::new().name("carts".into()).spawn(write_loop).ok();
 }
 
