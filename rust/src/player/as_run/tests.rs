@@ -52,6 +52,7 @@ fn rack(folder: &str) -> State {
         compare: [false; PLAYERS],
         error: String::new(),
         stocked: true,
+        references: Default::default(),
     };
     state.carts[0][0] = cart(&format!("{folder}/end.wav"), 1_000, true);
     state.carts[0][1] = cart(&format!("{folder}/loop.wav"), 700, true);
@@ -138,4 +139,24 @@ fn each_way_that_a_cart_ends_is_told() {
 
     state.carts[1][2].audio = Some(noise(4_000, 3));
     assert_eq!(names(&pass(&mut state)), [started("waits.wav")], "from when it sounds, not from the key");
+}
+
+#[test]
+fn a_cart_whose_file_moves_while_it_plays_is_one_airing() {
+    told("moves");
+    let mut state = rack("moves");
+    let mut hook = Watch::new();
+    let mut cursor = 48_000_000u64;
+    let mut pass = |state: &mut State| {
+        mix_players(state, &mut hook, cursor, 480, &mut silence(480));
+        cursor += 480;
+        told("moves").into_iter().filter(|note| note.item.as_str().ends_with("long.wav")).map(|note| (note.event, note.item.as_str().to_string(), note.played_samples)).collect::<Vec<_>>()
+    };
+    let started = |item: &str| (Event::Started, item.to_string(), 0);
+    assert_eq!(pass(&mut state), [started("moves/long.wav")]);
+    crate::store::rename_tracks(&mut state, &BTreeMap::from([("moves/long.wav".to_string(), "moves/new/long.wav".to_string())]));
+    assert_eq!(state.carts[3][CARTS - 1].track, "moves/new/long.wav");
+    assert_eq!(pass(&mut state), [], "it plays on");
+    state.carts[3][CARTS - 1].position = 0;
+    assert_eq!(pass(&mut state), [(Event::Cut, "moves/long.wav".into(), 960), started("moves/new/long.wav")]);
 }
