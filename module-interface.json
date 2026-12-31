@@ -4,7 +4,7 @@
   "path": "SUB MODULE - Cart-Library.WBSps.ca",
   "shell": {
     "repository": "https://github.com/WardBeckSystems/XTM.WBSps.ca.git",
-    "commit": "db1b52c5c038396cba1c11b8185f8997b133ad0b"
+    "commit": "d7855b03d3ea590b244603b2b699bb0d1f0e24db"
   },
   "takes": {
     "shell": [
@@ -16,21 +16,13 @@
     ],
     "otherModules": [],
     "packages": [],
-    "audioTapWorkspace": [
-      "(the workspace itself)",
-      "serde_json",
-      "wbs-fault-detectors",
-      "wbs-log",
-      "wbs-mxl",
-      "wbs-plugin",
-      "wbs-plugin-build",
-      "wbs-samples"
+    "audioTapWorkspace": [],
+    "gitCrates": [
+      "https://github.com/WardBeckSystems/M458S-Signal-Presence.WBSps.ca",
+      "https://github.com/WardBeckSystems/Ward-Beck-Module-Core"
     ],
-    "gitCrates": [],
     "outside": []
   },
-  "selfContained": false,
-  "notYet": [
-    "its Rust crate builds only inside the Audio Tap workspace"
-  ]
+  "selfContained": true,
+  "notYet": []
 }
