@@ -1,6 +1,8 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The API (Application Programming Interface) of the CARTS rack: GET and POST /api/carts, and the devices list (GET /api/plugins).
 //!
+//! The `log` key of a POST goes to log_player.rs.
+//!
 //! Why a separate file: the API reads and changes the state, but does not play audio or touch the disk itself.
 //! Used by: lib.rs (re-exports `status`, `post`, `devices`), plugin.rs.
 
@@ -45,7 +47,7 @@ pub fn status() -> Value {
                     json!({
                         "track": references.shown(&cart_state.track), "name": if cart_state.track.is_empty() { String::new() } else { name_of(&cart_state.track) },
                         "secs": seconds, "pos_s": cart_state.position as f64 / SAMPLES_PER_SECOND as f64, "playing": cart_state.playing, "loop": playlist.loops[player][cart],
-                        "ready": cart_state.audio.is_some(), "error": cart_state.error,
+                        "ready": cart_state.audio.is_some(), "error": cart_state.error, "starts_at": cart_state.starts_at,
                         "lufs": levels.map(|levels| levels.loudness), "true_peak_dbtp": levels.map(|levels| levels.true_peak), "matching": state.matching(player, cart).describe(),
                     })
                 })
@@ -65,6 +67,7 @@ pub fn status() -> Value {
         "modules": modules,
         "match": state.match_loudness,
         "error": state.error,
+        "log": crate::log_player::status(),
     })
 }
 
@@ -184,6 +187,10 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             lay(&mut state);
         }
     }
+    if let Some(request) = body.get("log") {
+        let directory = state().directory.clone();
+        crate::log_player::post(request, &directory)?;
+    }
     // Before the lock: it reads the head of the file that is picked.
     let mut addresses = {
         let directory = state().directory.clone();
@@ -204,7 +211,10 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
         }
         if let Some(value) = body.get("play") {
             let (player, cart) = player_and_cart(value)?;
-            state.push_play(player, cart)?;
+            match body.get("at") {
+                Some(sample) => state.start_at(player, cart, sample.as_u64().ok_or("at: a sample of the media clock")?)?,
+                None => state.push_play(player, cart)?,
+            }
         }
         if let Some(value) = body.get("loop") {
             let (player, cart) = player_and_cart(value)?;
@@ -272,7 +282,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
                 return Err(format!("no playlist {name}"));
             }
             state.current = name.to_string();
-            state.carts.iter_mut().flatten().for_each(|cart| cart.playing = false);
+            state.carts.iter_mut().flatten().for_each(crate::Cart::halt);
             lay(&mut state);
             save(&mut state)?; // This keeps the pick. The edits of the playlists still wait for SAVE.
         }
@@ -293,7 +303,7 @@ pub fn post(body: &Map<String, Value>) -> Result<Value, String> {
             }
             if state.current == name {
                 state.current = state.playlists.keys().next().cloned().unwrap_or_default();
-                state.carts.iter_mut().flatten().for_each(|cart| cart.playing = false);
+                state.carts.iter_mut().flatten().for_each(crate::Cart::halt);
                 lay(&mut state);
             }
             save(&mut state)?;
